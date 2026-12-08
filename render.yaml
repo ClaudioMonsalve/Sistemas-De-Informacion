@@ -1,0 +1,22 @@
+databases:
+  - name: coquimbo-db
+    databaseName: coquimbo_incidencias
+    user: muni_user
+    plan: free
+
+services:
+  - type: web
+    name: coquimbo-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: coquimbo-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true

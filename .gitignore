@@ -1,0 +1,6 @@
+/public
+/.vercel
+/.env
+/skills/
+*.log
+.DS_Store

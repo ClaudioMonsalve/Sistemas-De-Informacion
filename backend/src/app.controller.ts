@@ -22,6 +22,13 @@ export class AppController {
     return res.sendFile(this.resolverArchivoFrontend('index.html'));
   }
 
+  @Get('config.js')
+  serveConfigJs(@Res() res: Response) {
+    res.type('application/javascript; charset=utf-8');
+    const apiUrl = (process.env.PUBLIC_API_URL || '').trim().replace(/\/$/, '');
+    return res.send(`window.APP_API_URL = ${JSON.stringify(apiUrl)};\n`);
+  }
+
   @Get('app.js')
   serveAppJs(@Res() res: Response) {
     res.type('application/javascript; charset=utf-8');

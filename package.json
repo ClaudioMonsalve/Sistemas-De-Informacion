@@ -1,0 +1,8 @@
+{
+  "name": "coquimbo-incidencias-portal",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node scripts/build-vercel.mjs"
+  }
+}

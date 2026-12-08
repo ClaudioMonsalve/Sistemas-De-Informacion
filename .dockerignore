@@ -6,6 +6,8 @@ backend/dist
 backend/uploads
 DB/pgdata
 skills
+public
+.vercel
 *.log
 .env
 backend/.env

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo 'Frontend estático: sin dependencias en raíz'",
+  "buildCommand": "node scripts/build-vercel.mjs",
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/panel", "destination": "/index.html" },
+    { "source": "/cuadrilla", "destination": "/index.html" }
+  ]
+}

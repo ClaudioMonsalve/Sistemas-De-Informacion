@@ -1,10 +1,30 @@
 # Sistema de Reporte y Gestión de Incidencias · Municipalidad de Coquimbo (RIMC)
 
-Aplicación web full-stack en producción para la **Dirección de Aseo y Ornato de la Ilustre Municipalidad de Coquimbo**, construida con **NestJS + Prisma ORM + PostgreSQL 16 + Multer + JWT** y frontend responsive servido en un solo origen.
+Aplicación web full-stack en producción para la **Dirección de Aseo y Ornato de la Ilustre Municipalidad de Coquimbo**, construida con **NestJS + Prisma ORM + PostgreSQL 16 + Multer + JWT** y frontend responsive.
 
 ---
 
-## Despliegue Rápido en Producción (Docker Compose)
+## Despliegue en la Nube (Frontend en Vercel + Backend y PostgreSQL en Render)
+
+### Paso 1: Backend NestJS + PostgreSQL en Render (Blueprint automático)
+1. Entra a [render.com](https://render.com) → **New +** → **Blueprint**.
+2. Conecta tu repositorio `ClaudioMonsalve/Sistemas-De-Informacion` (detectará automáticamente `render.yaml`).
+3. Haz clic en **Apply**. Render creará:
+   - Base de datos PostgreSQL (`coquimbo-db`).
+   - Servicio Docker (`coquimbo-api`) con `DATABASE_URL` y `JWT_SECRET` configurados automáticamente.
+   - Al arrancar por primera vez, `docker-entrypoint.sh` carga automáticamente `DB/init.sql` (esquema + 7 usuarios + 100 incidencias + 42 órdenes).
+4. Copia la URL pública generada (ej.: `https://coquimbo-api.onrender.com`) y verifica `https://coquimbo-api.onrender.com/health`.
+
+### Paso 2: Frontend en Vercel
+1. Entra a [vercel.com](https://vercel.com) → importa el repositorio `ClaudioMonsalve/Sistemas-De-Informacion`.
+2. Vercel leerá automáticamente `vercel.json` (`buildCommand: node scripts/build-vercel.mjs`, `outputDirectory: public`).
+3. En **Settings → Environment Variables**, agrega:
+   - `API_URL` = `https://coquimbo-api.onrender.com` *(sin slash final)*.
+4. Haz clic en **Deploy** (o **Redeploy** si ya estaba importado).
+
+---
+
+## Despliegue Local / VPS (Docker Compose)
 
 1. Copia el archivo de variables de entorno (opcional, trae valores por defecto listos):
    ```bash
@@ -61,8 +81,12 @@ Contraseña para todas las cuentas de prueba: `Coquimbo2026!`
 
 ```text
 Sistemas-De-Informacion/
-├── Dockerfile               # Build multi-stage NestJS + Prisma + Frontend
-├── docker-compose.yml       # Orquestación completa (Postgres + App + volumen uploads)
+├── vercel.json              # Build estático + rewrites SPA (/panel, /cuadrilla) para Vercel
+├── render.yaml              # Blueprint 1-clic (PostgreSQL + Backend Docker) para Render
+├── scripts/build-vercel.mjs # Genera public/ con index.html, app.js y config.js (API_URL)
+├── docker-entrypoint.sh     # Auto-inicializa DB/init.sql si PostgreSQL arranca vacío
+├── Dockerfile               # Build multi-stage NestJS + Prisma + PostgreSQL client
+├── docker-compose.yml       # Orquestación local/VPS (Postgres + App + volumen uploads)
 ├── .env.example             # Variables de entorno para deploy
 ├── index.html               # Frontend responsive de producción
 ├── app.js                   # Lógica cliente, rutas limpias y consumo API JWT/FormData
