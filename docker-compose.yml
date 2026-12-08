@@ -1,0 +1,43 @@
+services:
+  postgres_db:
+    image: postgres:16-alpine
+    container_name: coquimbo_db_container
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-muni_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-muni_password123}
+      POSTGRES_DB: ${POSTGRES_DB:-coquimbo_incidencias}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./DB/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-muni_user} -d ${POSTGRES_DB:-coquimbo_incidencias}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      network: host
+    container_name: coquimbo_app_container
+    restart: always
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-muni_user}:${POSTGRES_PASSWORD:-muni_password123}@postgres_db:5432/${POSTGRES_DB:-coquimbo_incidencias}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-coquimbo-aseo-ornato-jwt-secret-2026}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      - uploads_data:/app/backend/uploads
+
+volumes:
+  pgdata:
+  uploads_data:

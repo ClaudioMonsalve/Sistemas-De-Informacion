@@ -36,6 +36,7 @@ model incidencias {
   longitud            Decimal          @db.Decimal(11, 8)
   dentro_de_coquimbo  Boolean?         @default(true)
   descripcion         String
+  correo_ciudadano    String?          @db.VarChar(120)
   jurisdiccion_valida Boolean?         @default(true)
   gravedad            String?          @default("Rutina") @db.VarChar(20)
   estado              String?          @default("Ingresada") @db.VarChar(30)

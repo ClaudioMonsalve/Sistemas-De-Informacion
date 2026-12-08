@@ -1,71 +1,73 @@
-# Sistema de Reporte de Incidencias Municipalidad de Coquimbo (RIMC)
+# Sistema de Reporte y Gestión de Incidencias · Municipalidad de Coquimbo (RIMC)
 
-Este proyecto es un mockup funcional para la gestión y reporte de incidencias municipales. Incluye un módulo frontend interactivo, un backend desarrollado en **NestJS** con **Prisma ORM** y una base de datos **PostgreSQL** alojada en un contenedor Docker.
+Aplicación web full-stack en producción para la **Dirección de Aseo y Ornato de la Ilustre Municipalidad de Coquimbo**, construida con **NestJS + Prisma ORM + PostgreSQL 16 + Multer + JWT** y frontend responsive servido en un solo origen.
 
 ---
 
-## Requisitos Previos
+## Despliegue Rápido en Producción (Docker Compose)
 
-Antes de comenzar, asegúrate de tener instaladas las siguientes herramientas en tu sistema:
+1. Copia el archivo de variables de entorno (opcional, trae valores por defecto listos):
+   ```bash
+   cp .env.example .env
+   ```
 
-1. **Docker Desktop**: [Descargar Docker](https://www.docker.com/products/docker-desktop/) *(debe estar abierto y corriendo)*
-2. **Node.js (LTS)**: [Descargar Node.js](https://nodejs.org/)
-3. **pnpm**: Instálalo globalmente abriendo la consola y ejecutando:
+2. Construye y levanta toda la plataforma (PostgreSQL + Backend NestJS + Frontend + volumen persistente de fotografías):
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. Abre en tu navegador:
+   - **Portal Ciudadano (público):** `http://localhost:3000/`
+   - **Back-Office (Analista / Coordinador):** `http://localhost:3000/panel`
+   - **Cuadrillas en Terreno:** `http://localhost:3000/cuadrilla`
+   - **Healthcheck:** `http://localhost:3000/health`
+
+*(Para detener: `docker compose down`. Los datos de PostgreSQL y las fotos subidas en `uploads_data` se conservan entre reinicios.)*
+
+---
+
+## Ejecución en Desarrollo Local
+
 ```bash
-npm install -g pnpm
+# 1. Levantar solo PostgreSQL
+docker compose up -d postgres_db
+
+# 2. Instalar dependencias y generar cliente Prisma
+npm install --prefix backend
+npx --prefix backend prisma generate
+
+# 3. Iniciar NestJS (sirve API + frontend en http://localhost:3000)
+npm run start:dev --prefix backend
 ```
 
+---
 
-## Pasos Para Inicializar el Proyecto
+## Cuentas Institucionales Iniciales (PostgreSQL)
 
-### Paso 1 - Levantar Base de Datos
-Con Docker abierto en la carpeta DB ejecutar.
-```bash
-docker compose up -d
-```
+Contraseña para todas las cuentas de prueba: `Coquimbo2026!`
 
-### Paso 2 - Instalacion de dependencias Backend
-En la carpeta Backend ejecutar laos siguientes codigoas para instalar dependencias.
-```bash
-pnpm install
-```
-En caso de que se ignoren scripts de construccion ejecutar lo siguiente y volver a intentar.
-```bash
-pnpm approve-builds
-pnpm install
-```
+| Rol BPMN | Correo | Ruta automática |
+| :--- | :--- | :--- |
+| `analista_infraestructura` | `analista@coquimbo.cl` | `/panel` |
+| `coordinador_obras` | `coordinador@coquimbo.cl` | `/panel` |
+| `cuadrilla` (`ASEO-01`) | `aseo01@coquimbo.cl` | `/cuadrilla` |
+| `cuadrilla` (`ALUM-01`) | `alum01@coquimbo.cl` | `/cuadrilla` |
+| `cuadrilla` (`PARQ-01`) | `parq01@coquimbo.cl` | `/cuadrilla` |
+| `cuadrilla` (`OPER-02`) | `oper02@coquimbo.cl` | `/cuadrilla` |
 
-### Paso 3 - Generacion de Prisma
-Generar el cliente de Prisma
-```bash
-pnpm exec prisma generate
-```
+---
 
-### Paso 4 - Iniciar Backend
-```bash
-pnpm run start:dev
-```
+## Estructura del Proyecto
 
-
-## ESTRUCTURA DEL PROYECTO3
-```
+```text
 Sistemas-De-Informacion/
-├── DB/                      # Configuración de Docker y script SQL inicial
-├── backend/                 # API REST desarrollada en NestJS + Prisma ORM
-│   ├── src/                 # Controladores, servicios y módulos
-│   ├── prisma/              # Esquema de base de datos
-│   └── .env                 # Variables de entorno
-├── index.html               # Frontend - Interfaz pública
-├── app.js                   # Lógica del cliente y consumo de la API REST
-└── README.md                # Guía de instalación
-```
-
-
-## CREDENCIALES
-```
-Host: localhost
-Port: 5433
-User: muni_user
-Password: muni_password123
-Database: coquimbo_incidencias
+├── Dockerfile               # Build multi-stage NestJS + Prisma + Frontend
+├── docker-compose.yml       # Orquestación completa (Postgres + App + volumen uploads)
+├── .env.example             # Variables de entorno para deploy
+├── index.html               # Frontend responsive de producción
+├── app.js                   # Lógica cliente, rutas limpias y consumo API JWT/FormData
+├── DB/
+│   ├── docker-compose.yml   # Compose solo BD (desarrollo)
+│   └── init.sql             # Esquema de 5 tablas + 100 incidencias + usuarios bcrypt
+└── backend/                 # API REST NestJS + Prisma + JWT + Multer
 ```

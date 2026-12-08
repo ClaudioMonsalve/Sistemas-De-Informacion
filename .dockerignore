@@ -1,0 +1,11 @@
+.git
+.gitignore
+node_modules
+backend/node_modules
+backend/dist
+backend/uploads
+DB/pgdata
+skills
+*.log
+.env
+backend/.env
