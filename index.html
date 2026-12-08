@@ -26,10 +26,27 @@
   </script>
   <!-- Phosphor Icons -->
   <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <!-- Leaflet + OpenStreetMap (sin API key) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     body {
       font-family: 'Inter', sans-serif;
+    }
+    /* Asegura que Leaflet respete la jerarquía de header (z-40) y modales (z-50) */
+    .leaflet-container {
+      font-family: 'Inter', sans-serif;
+      z-index: 1;
+    }
+    .leaflet-pane,
+    .leaflet-top,
+    .leaflet-bottom {
+      z-index: 10 !important;
+    }
+    .muni-pin-icon {
+      background: transparent;
+      border: none;
     }
   </style>
 </head>
@@ -45,39 +62,37 @@
         </div>
         <div class="min-w-0">
           <h1 class="text-sm sm:text-lg font-extrabold tracking-tight truncate">Ilustre Municipalidad de Coquimbo</h1>
-          <p class="text-[11px] sm:text-xs text-slate-300 truncate">Dirección de Aseo y Ornato · Gestión de Incidencias Urbanas</p>
+          <p class="text-[11px] sm:text-xs text-slate-300 truncate">Dirección de Aseo y Ornato · Atención de Incidencias Urbanas</p>
         </div>
       </button>
 
-      <!-- Acciones de Navegación (Sin pestañas de demo) -->
+      <!-- Acciones Contextuales del Header según Vista y Rol -->
       <div class="flex items-center gap-2 shrink-0">
-        <!-- Estado NO autenticado: botón discreto Acceso Funcionarios -->
+        <!-- Visible en Portal Público (/) cuando NO hay sesión -->
         <button id="btn-abrir-login" type="button" onclick="abrirModalLogin()" class="px-3 sm:px-4 py-2 rounded-xl bg-muni-navyLight hover:bg-white/15 border border-slate-600/70 text-xs font-bold text-slate-100 flex items-center gap-1.5 transition">
           <i class="ph ph-lock-key text-emerald-400 text-base"></i>
           <span class="hidden sm:inline">Acceso Funcionarios</span>
           <span class="sm:hidden">Funcionarios</span>
         </button>
 
-        <!-- Estado autenticado: navegación a Mi Panel + Portal Público + Cerrar Sesión -->
+        <!-- Visible en Portal Público (/) cuando el funcionario tiene sesión activa -->
+        <button id="btn-volver-panel" type="button" onclick="abrirPanelSegunRol()" class="hidden px-3 sm:px-4 py-2 rounded-xl bg-muni-emerald hover:bg-muni-emeraldDark text-white text-xs font-bold items-center gap-1.5 shadow transition">
+          <i class="ph ph-squares-four text-base"></i>
+          <span>Mi Panel</span>
+        </button>
+
+        <!-- Visible únicamente en /panel y /cuadrilla: Usuario + Rol + Cerrar Sesión -->
         <div id="header-auth-controls" class="hidden items-center gap-2">
-          <button id="btn-nav-panel" type="button" onclick="abrirPanelSegunRol()" class="px-3 py-2 rounded-xl bg-muni-emerald hover:bg-muni-emeraldDark text-white text-xs font-bold flex items-center gap-1.5 shadow transition">
-            <i class="ph ph-squares-four text-base"></i>
-            <span class="hidden md:inline">Mi Panel</span>
-          </button>
-          <button id="btn-nav-publico" type="button" onclick="irAPortalPublico()" class="px-3 py-2 rounded-xl bg-muni-navyLight hover:bg-white/15 border border-slate-600/60 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition">
-            <i class="ph ph-globe text-base"></i>
-            <span class="hidden md:inline">Portal Público</span>
-          </button>
-          <div class="hidden sm:flex items-center gap-2 bg-white/10 border border-white/15 px-3 py-1.5 rounded-xl text-xs">
-            <i class="ph ph-user-circle text-emerald-300 text-lg"></i>
-            <div class="leading-tight">
-              <p id="header-user-name" class="font-bold text-white text-[11px] max-w-[150px] truncate"></p>
-              <p id="header-user-role" class="text-[10px] text-emerald-300 font-semibold"></p>
+          <div class="flex items-center gap-2 bg-white/10 border border-white/15 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs">
+            <i class="ph ph-user-circle text-emerald-300 text-lg shrink-0"></i>
+            <div class="leading-tight min-w-0">
+              <p id="header-user-name" class="font-bold text-white text-[11px] max-w-[110px] sm:max-w-[180px] truncate"></p>
+              <p id="header-user-role" class="text-[10px] text-emerald-300 font-semibold truncate"></p>
             </div>
           </div>
-          <button type="button" onclick="cerrarSesion()" title="Cerrar sesión" class="p-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 transition flex items-center gap-1 text-xs font-bold">
+          <button type="button" onclick="cerrarSesion()" title="Cerrar sesión" class="px-2.5 sm:px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/20 text-rose-100 transition flex items-center gap-1.5 text-xs font-bold">
             <i class="ph ph-sign-out text-base"></i>
-            <span class="hidden lg:inline">Salir</span>
+            <span class="hidden sm:inline">Cerrar sesión</span>
           </button>
         </div>
       </div>
@@ -88,11 +103,11 @@
   <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
 
     <!-- =================================================================== -->
-    <!-- VISTA PÚBLICA: PORTAL CIUDADANO (100% RESPONSIVE WEB & MÓVIL)       -->
+    <!-- VISTA PÚBLICA: PORTAL CIUDADANO (/)                                 -->
     <!-- =================================================================== -->
     <section id="vista-publica" class="app-view space-y-4">
 
-      <!-- Switch rápido exclusivo para pantallas móviles (< lg) -->
+      <!-- Switch rápido para pantallas móviles (< lg) -->
       <div class="lg:hidden grid grid-cols-2 gap-1.5 p-1 bg-white rounded-2xl shadow-xs border border-slate-200 text-xs font-bold">
         <button type="button" id="mobile-tab-reporte" onclick="cambiarTabMovilPublico('reporte')" class="py-2.5 rounded-xl bg-muni-navy text-white shadow-xs flex items-center justify-center gap-1.5 transition">
           <i class="ph ph-plus-circle text-base"></i> Nuevo Reporte
@@ -108,7 +123,7 @@
         <div id="col-publico-reporte" class="min-w-0 lg:col-span-7 bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
           <div class="bg-muni-navy px-4 sm:px-6 py-4 text-white flex items-center justify-between gap-3">
             <div>
-              <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Acceso Público Ciudadano · Sin Registro</span>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Atención Ciudadana en Línea · Sin Registro</span>
               <h2 class="text-lg sm:text-xl font-bold mt-0.5">Reportar Incidencia Urbana</h2>
             </div>
             <i class="ph ph-megaphone text-3xl text-emerald-400 shrink-0"></i>
@@ -119,88 +134,119 @@
             <!-- Banner de Alerta Dinámico -->
             <div id="alerta-validacion-vecino" class="hidden p-4 rounded-xl border text-xs leading-relaxed"></div>
 
-            <!-- 1. Ubicación GPS (Geofencing Comunal) -->
+            <!-- 1. Ubicación en Mapa Interactivo (Leaflet + OpenStreetMap) -->
             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <label class="font-bold text-slate-700 flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                  <i class="ph ph-gps-fix text-muni-emerald text-base"></i> 1. Ubicación Georreferenciada (GPS) *
+                  <i class="ph ph-map-pin text-muni-emerald text-base"></i> 1. Ubicación del Problema *
                 </label>
-                <span id="badge-gps-vecino" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                  ✓ Dentro de Límite Comunal (Coquimbo)
-                </span>
+                <div class="flex items-center gap-2">
+                  <span id="badge-gps-vecino" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Comuna de Coquimbo
+                  </span>
+                </div>
               </div>
 
-              <!-- Tarjeta visual de pin en móvil/escritorio -->
-              <div class="rounded-xl overflow-hidden border border-slate-200 bg-white">
-                <div class="h-24 sm:h-20 relative bg-gradient-to-br from-emerald-100 via-sky-100 to-blue-200 flex items-center justify-center">
-                  <div class="absolute inset-0 opacity-25" style="background-image: linear-gradient(30deg, transparent 48%, #64748b 49%, #64748b 51%, transparent 52%), linear-gradient(120deg, transparent 48%, #64748b 49%, #64748b 51%, transparent 52%); background-size: 38px 38px;"></div>
-                  <div id="pin-mapa-publico" class="relative w-9 h-9 rounded-full bg-muni-emerald text-white flex items-center justify-center shadow-lg ring-4 ring-white/80">
-                    <i class="ph ph-map-pin-fill text-lg"></i>
-                  </div>
-                  <button type="button" id="btn-gps-real" onclick="capturarGPSReal()" class="absolute bottom-2 right-2 px-3 py-1.5 bg-muni-navy hover:bg-muni-navyLight text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow">
-                    <i class="ph ph-crosshair"></i> Detectar mi GPS
+              <!-- Mapa Interactivo Leaflet -->
+              <div class="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
+                <div class="relative">
+                  <div id="mapa-incidencia" class="h-56 sm:h-64 w-full bg-slate-100"></div>
+                  <button type="button" id="btn-gps-real" onclick="capturarGPSReal()" class="absolute bottom-3 right-3 z-20 px-3 py-2 bg-muni-navy hover:bg-muni-navyLight text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-lg">
+                    <i class="ph ph-crosshair text-sm"></i> Detectar mi GPS
                   </button>
-                </div>
-
-                <div class="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label for="vecino-coords" class="text-[11px] text-slate-500 block mb-1">Coordenadas (Lat, Lng)</label>
-                    <input type="text" id="vecino-coords" readonly value="-29.9533, -71.3395" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 font-mono text-xs font-semibold text-slate-800">
-                  </div>
-                  <div>
-                    <label for="vecino-sector" class="text-[11px] text-slate-500 block mb-1">Dirección / Sector de Referencia *</label>
-                    <input type="text" id="vecino-sector" value="" placeholder="Ej: Av. Costanera 1250, Coquimbo Centro" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 focus:ring-2 focus:ring-muni-emerald focus:outline-none">
+                  <div class="absolute top-2.5 left-12 z-20 pointer-events-none hidden sm:block">
+                    <span class="px-2.5 py-1 rounded-lg bg-white/90 backdrop-blur-xs text-[11px] font-medium text-slate-700 shadow-xs border border-slate-200/80">
+                      Haz clic en el mapa o arrastra el pin
+                    </span>
                   </div>
                 </div>
-              </div>
 
-              <!-- Referencias rápidas de sectores en Coquimbo (útil en escritorio sin GPS) -->
-              <div class="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                <span class="text-slate-500 font-medium">Sectores rápidos:</span>
-                <button type="button" onclick="setCoordenadasVecino(-29.9533, -71.3395, 'Av. Costanera 1250, Centro Coquimbo')" class="px-2 py-1 bg-white hover:bg-emerald-50 border border-slate-300 rounded-md font-medium text-slate-700 transition">Coquimbo Centro</button>
-                <button type="button" onclick="setCoordenadasVecino(-29.9681, -71.2829, 'Av. René Schneider, Tierras Blancas')" class="px-2 py-1 bg-white hover:bg-emerald-50 border border-slate-300 rounded-md font-medium text-slate-700 transition">Tierras Blancas</button>
-                <button type="button" onclick="setCoordenadasVecino(-29.9820, -71.3450, 'Av. El Rosario, Sindempart')" class="px-2 py-1 bg-white hover:bg-emerald-50 border border-slate-300 rounded-md font-medium text-slate-700 transition">Sindempart</button>
-                <button type="button" onclick="setCoordenadasVecino(-29.9027, -71.2519, 'Av. Francisco de Aguirre, La Serena')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md font-semibold text-rose-700 transition">La Serena (Fuera de límite)</button>
+                <!-- Referencia territorial + Coordenadas secundarias -->
+                <div class="p-3.5 space-y-2.5 bg-white border-t border-slate-100">
+                  <div>
+                    <label for="vecino-sector" class="text-[11px] font-semibold text-slate-600 block mb-1">Dirección o Sector de Referencia *</label>
+                    <input type="text" id="vecino-sector" value="" placeholder="Ej: Av. Costanera 1250, esquina Aldunate, Coquimbo" class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-muni-emerald focus:border-muni-emerald focus:outline-none">
+                  </div>
+
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-medium text-slate-500">Sectores de Coquimbo:</span>
+                      <button type="button" onclick="setCoordenadasVecino(-29.9533, -71.3395, 'Av. Costanera 1250, Coquimbo Centro')" class="px-2.5 py-1 bg-slate-50 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 border border-slate-200 rounded-lg font-medium text-slate-700 transition">Coquimbo Centro</button>
+                      <button type="button" onclick="setCoordenadasVecino(-29.9681, -71.2829, 'Av. René Schneider, Tierras Blancas')" class="px-2.5 py-1 bg-slate-50 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 border border-slate-200 rounded-lg font-medium text-slate-700 transition">Tierras Blancas</button>
+                      <button type="button" onclick="setCoordenadasVecino(-29.9820, -71.3450, 'Av. El Rosario, Sindempart')" class="px-2.5 py-1 bg-slate-50 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 border border-slate-200 rounded-lg font-medium text-slate-700 transition">Sindempart</button>
+                      <button type="button" onclick="setCoordenadasVecino(-29.9742, -71.3568, 'Av. La Marina, La Herradura')" class="px-2.5 py-1 bg-slate-50 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 border border-slate-200 rounded-lg font-medium text-slate-700 transition">La Herradura</button>
+                    </div>
+                    <input type="hidden" id="vecino-coords" value="-29.9533, -71.3395">
+                    <span id="vecino-coords-label" class="font-mono text-[10px] text-slate-400">Pin: -29.9533, -71.3395</span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- 2. Categoría (selector visual táctil + select sincronizado) y Correo -->
-            <div class="space-y-3">
+            <!-- 2. Categoría Unificada (Tarjetas Visuales) y Correo -->
+            <div class="space-y-4">
               <div>
                 <label class="block font-bold text-slate-700 text-xs uppercase tracking-wider mb-2">
                   2. Categoría del Problema *
                 </label>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2.5">
-                  <button type="button" onclick="seleccionarCategoriaPublica('Aseo', this)" data-cat="Aseo" class="cat-btn p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-900 text-left flex items-center gap-2 transition">
-                    <i class="ph ph-trash text-lg shrink-0"></i><span class="text-xs font-bold leading-tight">Aseo y Basura</span>
-                  </button>
-                  <button type="button" onclick="seleccionarCategoriaPublica('Alumbrado Público', this)" data-cat="Alumbrado Público" class="cat-btn p-2.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-center gap-2 transition">
-                    <i class="ph ph-lightbulb text-lg shrink-0"></i><span class="text-xs font-semibold leading-tight">Alumbrado</span>
-                  </button>
-                  <button type="button" onclick="seleccionarCategoriaPublica('Parques y Jardines', this)" data-cat="Parques y Jardines" class="cat-btn p-2.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-center gap-2 transition">
-                    <i class="ph ph-plant text-lg shrink-0"></i><span class="text-xs font-semibold leading-tight">Áreas Verdes</span>
-                  </button>
-                  <button type="button" onclick="seleccionarCategoriaPublica('Operaciones', this)" data-cat="Operaciones" class="cat-btn p-2.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-center gap-2 transition">
-                    <i class="ph ph-road-horizon text-lg shrink-0"></i><span class="text-xs font-semibold leading-tight">Calles / Bacheo</span>
-                  </button>
-                </div>
+                <input type="hidden" id="vecino-categoria" value="Aseo">
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label for="vecino-categoria" class="block text-[11px] font-semibold text-slate-500 mb-1">Detalle de categoría</label>
-                    <select id="vecino-categoria" onchange="sincronizarBotonesCategoria(this.value)" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-muni-emerald focus:outline-none">
-                      <option value="Aseo">Aseo (Microbasurales / Escombros)</option>
-                      <option value="Alumbrado Público">Alumbrado Público (Luminaria apagada)</option>
-                      <option value="Parques y Jardines">Parques y Jardines (Áreas verdes / Poda)</option>
-                      <option value="Operaciones">Operaciones (Bacheo / Mobiliario urbano)</option>
-                      <option value="Agua Potable (Sanitaria Externa)">Corte de Agua / Alcantarillado (Externa)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label for="vecino-correo" class="block text-[11px] font-semibold text-slate-500 mb-1">Correo electrónico para notificación *</label>
-                    <input type="email" id="vecino-correo" placeholder="nombre@correo.cl" class="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-muni-emerald focus:outline-none">
-                  </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <button type="button" onclick="seleccionarCategoriaPublica('Aseo')" data-cat="Aseo" class="cat-btn p-3 rounded-xl border-2 border-muni-emerald bg-emerald-50/80 text-emerald-950 text-left flex items-start gap-2.5 transition">
+                    <span class="w-8 h-8 rounded-lg bg-muni-emerald text-white flex items-center justify-center text-lg shrink-0">
+                      <i class="ph ph-trash"></i>
+                    </span>
+                    <span class="min-w-0">
+                      <span class="cat-title block text-xs font-bold leading-tight">Aseo y Basura</span>
+                      <span class="block text-[10px] text-slate-500 mt-0.5 leading-snug">Microbasurales y escombros</span>
+                    </span>
+                  </button>
+
+                  <button type="button" onclick="seleccionarCategoriaPublica('Alumbrado Público')" data-cat="Alumbrado Público" class="cat-btn p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-start gap-2.5 transition">
+                    <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-lg shrink-0">
+                      <i class="ph ph-lightbulb"></i>
+                    </span>
+                    <span class="min-w-0">
+                      <span class="cat-title block text-xs font-semibold leading-tight">Alumbrado</span>
+                      <span class="block text-[10px] text-slate-500 mt-0.5 leading-snug">Luminarias apagadas</span>
+                    </span>
+                  </button>
+
+                  <button type="button" onclick="seleccionarCategoriaPublica('Parques y Jardines')" data-cat="Parques y Jardines" class="cat-btn p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-start gap-2.5 transition">
+                    <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-lg shrink-0">
+                      <i class="ph ph-plant"></i>
+                    </span>
+                    <span class="min-w-0">
+                      <span class="cat-title block text-xs font-semibold leading-tight">Áreas Verdes</span>
+                      <span class="block text-[10px] text-slate-500 mt-0.5 leading-snug">Plazas, árboles y poda</span>
+                    </span>
+                  </button>
+
+                  <button type="button" onclick="seleccionarCategoriaPublica('Operaciones')" data-cat="Operaciones" class="cat-btn p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-start gap-2.5 transition">
+                    <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-lg shrink-0">
+                      <i class="ph ph-road-horizon"></i>
+                    </span>
+                    <span class="min-w-0">
+                      <span class="cat-title block text-xs font-semibold leading-tight">Calles / Bacheo</span>
+                      <span class="block text-[10px] text-slate-500 mt-0.5 leading-snug">Calzadas y mobiliario</span>
+                    </span>
+                  </button>
+
+                  <button type="button" onclick="seleccionarCategoriaPublica('Agua Potable (Sanitaria Externa)')" data-cat="Agua Potable (Sanitaria Externa)" class="cat-btn col-span-2 sm:col-span-2 p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-start gap-2.5 transition">
+                    <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-lg shrink-0">
+                      <i class="ph ph-drop"></i>
+                    </span>
+                    <span class="min-w-0">
+                      <span class="cat-title block text-xs font-semibold leading-tight">Servicios Externos</span>
+                      <span class="block text-[10px] text-slate-500 mt-0.5 leading-snug">Agua potable, alcantarillado u otras concesionarias</span>
+                    </span>
+                  </button>
                 </div>
+              </div>
+
+              <div>
+                <label for="vecino-correo" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Correo Electrónico de Notificación *</label>
+                <input type="email" id="vecino-correo" placeholder="nombre@correo.cl" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-muni-emerald focus:border-muni-emerald focus:outline-none">
               </div>
             </div>
 
@@ -208,20 +254,20 @@
             <div>
               <div class="flex justify-between items-center mb-1.5">
                 <label for="vecino-descripcion" class="font-bold text-slate-700 text-xs uppercase tracking-wider">
-                  3. Descripción Detallada (Mín. 20 caracteres) *
+                  3. Descripción del Incidente *
                 </label>
-                <span id="contador-caracteres" class="text-xs font-mono font-semibold text-slate-500">0 / mín. 20 caracteres</span>
+                <span id="contador-caracteres" class="text-xs font-mono font-semibold text-slate-500">0 / mín. 20</span>
               </div>
-              <textarea id="vecino-descripcion" rows="3" oninput="actualizarContadorTexto()" placeholder="Indica con claridad el problema, punto de referencia cercano y si existe riesgo para peatones o vehículos..." class="w-full border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-muni-emerald focus:outline-none"></textarea>
+              <textarea id="vecino-descripcion" rows="3" oninput="actualizarContadorTexto()" placeholder="Indica con claridad el problema, punto de referencia cercano y si existe riesgo para peatones o vehículos..." class="w-full border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-muni-emerald focus:border-muni-emerald focus:outline-none"></textarea>
             </div>
 
             <!-- 4. Fotografía Obligatoria (Multer multipart/form-data) -->
             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <label for="vecino-foto-file" class="font-bold text-slate-700 text-xs uppercase tracking-wider flex items-center gap-1.5">
-                  <i class="ph ph-camera text-muni-emerald text-base"></i> 4. Fotografía de Evidencia Inicial (.jpg, .png) *
+                  <i class="ph ph-camera text-muni-emerald text-base"></i> 4. Fotografía de Respaldo *
                 </label>
-                <span id="estado-archivo-vecino" class="text-xs font-semibold text-slate-500">Obligatoria</span>
+                <span id="estado-archivo-vecino" class="text-xs font-semibold text-slate-500">Obligatoria (.jpg / .png)</span>
               </div>
 
               <label class="flex flex-col sm:flex-row items-center gap-3 p-3 bg-white border-2 border-dashed border-slate-300 hover:border-muni-emerald rounded-xl cursor-pointer transition">
@@ -233,11 +279,11 @@
                   <p id="vecino-archivo-nombre" class="text-xs font-bold text-slate-800 truncate">Tomar o adjuntar fotografía (.jpg o .png)</p>
                   <p class="text-[11px] text-slate-500">Tamaño máximo 10 MB</p>
                 </div>
-                <span class="px-3 py-1.5 bg-muni-navy text-white rounded-lg text-xs font-semibold shrink-0">Elegir Foto</span>
+                <span class="px-3.5 py-2 bg-muni-navy text-white rounded-lg text-xs font-semibold shrink-0">Elegir Foto</span>
               </label>
 
               <div id="preview-vecino-web-wrap" class="hidden flex items-center gap-3 p-2.5 bg-white rounded-xl border border-emerald-200">
-                <img id="preview-vecino-web-img" src="" alt="Vista previa evidencia inicial" class="w-16 h-16 object-cover rounded-lg border border-slate-200">
+                <img id="preview-vecino-web-img" src="" alt="Vista previa fotografía" class="w-16 h-16 object-cover rounded-lg border border-slate-200">
                 <div class="min-w-0 flex-1 text-xs">
                   <p class="font-bold text-emerald-800">Fotografía lista para enviar</p>
                   <p id="preview-vecino-web-meta" class="text-[11px] text-slate-500 font-mono truncate"></p>
@@ -247,20 +293,20 @@
 
             <button type="submit" id="btn-submit-vecino" class="w-full bg-muni-emerald hover:bg-muni-emeraldDark text-white font-bold py-3.5 px-6 rounded-xl shadow-md transition flex items-center justify-center gap-2 text-sm disabled:opacity-60">
               <i class="ph ph-paper-plane-tilt text-lg"></i>
-              <span>Enviar Reporte a Dirección de Aseo y Ornato</span>
+              <span>Enviar Reporte Municipal</span>
             </button>
           </form>
         </div>
 
-        <!-- Columna Derecha: Buscador Público de Trazabilidad + Reglas de Validación -->
+        <!-- Columna Derecha: Buscador Público + ¿Cómo funciona? / Plazos -->
         <div id="col-publico-seguimiento" class="hidden lg:block min-w-0 lg:col-span-5 space-y-5">
 
           <!-- Buscador Público por Código -->
           <div class="bg-white rounded-2xl shadow-md border border-slate-200 p-4 sm:p-6 space-y-4">
             <div class="border-b border-slate-100 pb-3">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-muni-emerald">Trazabilidad Ciudadana</span>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-muni-emerald">Seguimiento en Línea</span>
               <h3 class="text-lg font-bold text-muni-navy mt-0.5">Consulta el Estado de tu Reporte</h3>
-              <p class="text-xs text-slate-500">Ingresa tu código de seguimiento para conocer en tiempo real el avance y evidencia de cierre.</p>
+              <p class="text-xs text-slate-500 mt-0.5">Ingresa tu código de seguimiento para conocer el avance y la evidencia fotográfica de cierre.</p>
             </div>
 
             <div class="flex gap-2">
@@ -272,104 +318,140 @@
 
             <!-- Resultado del Buscador -->
             <div id="resultado-buscador-box" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-              <p class="text-slate-500">Ingresa un código de seguimiento (por ejemplo <button type="button" onclick="cargarCodigoRapido('CQ-2026-0101')" class="font-mono font-bold text-muni-navy hover:underline">CQ-2026-0101</button>) para ver el historial y evidencia del reporte.</p>
+              <p class="text-slate-500 leading-relaxed">Ingresa el código entregado al enviar tu reporte para revisar el estado actual, cuadrilla asignada y fotografía de resolución.</p>
             </div>
           </div>
 
-          <!-- Tarjeta Informativa de Validaciones -->
-          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-            <h4 class="text-xs font-bold uppercase tracking-wider text-muni-navy flex items-center gap-1.5">
-              <i class="ph ph-check-fat text-muni-emerald text-base"></i> Criterios de Validación del Ingreso
-            </h4>
-            <ul class="space-y-2.5 text-xs text-slate-600">
-              <li class="flex items-start gap-2">
-                <span class="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded text-[10px] mt-0.5 shrink-0">GPS</span>
-                <span><strong>Cobertura Comunal:</strong> El reporte debe ubicarse dentro de los límites territoriales de la comuna de Coquimbo.</span>
+          <!-- Tarjeta Ciudadana: ¿Cómo funciona? / Plazos de Atención -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-muni-navy flex items-center gap-2">
+                <i class="ph ph-info text-muni-emerald text-lg"></i> ¿Cómo funciona?
+              </h4>
+              <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">Atención 24/7</span>
+            </div>
+
+            <ol class="space-y-3 text-xs text-slate-600">
+              <li class="flex items-start gap-3">
+                <span class="w-6 h-6 rounded-full bg-muni-navy text-white font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
+                <div>
+                  <p class="font-bold text-slate-800">Registra la ubicación y evidencia</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Marca el punto exacto en el mapa de Coquimbo y adjunta una foto clara del incidente para recibir tu código de seguimiento.</p>
+                </div>
               </li>
-              <li class="flex items-start gap-2">
-                <span class="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded text-[10px] mt-0.5 shrink-0">FOTO</span>
-                <span><strong>Evidencia Fotográfica:</strong> Se requiere adjuntar imagen en formato <code>.jpg</code> o <code>.png</code> al reportar y al validar la reparación.</span>
+              <li class="flex items-start gap-3">
+                <span class="w-6 h-6 rounded-full bg-muni-navy text-white font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
+                <div>
+                  <p class="font-bold text-slate-800">Evaluación y despacho de cuadrilla</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">El equipo municipal verifica la solicitud y asigna la cuadrilla correspondiente según urgencia y zona.</p>
+                </div>
               </li>
-              <li class="flex items-start gap-2">
-                <span class="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded text-[10px] mt-0.5 shrink-0">DATOS</span>
-                <span><strong>Detalle Mínimo:</strong> Selecciona la categoría correspondiente, indica un correo de contacto y describe el incidente (mín. 20 caracteres).</span>
+              <li class="flex items-start gap-3">
+                <span class="w-6 h-6 rounded-full bg-muni-emerald text-white font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">3</span>
+                <div>
+                  <p class="font-bold text-slate-800">Resolución con respaldo fotográfico</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Una vez finalizado el trabajo en terreno, publicamos la fotografía de cierre y notificamos a tu correo.</p>
+                </div>
               </li>
-            </ul>
+            </ol>
+
+            <div class="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2.5 text-[11px]">
+              <div class="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100">
+                <p class="font-bold text-rose-800 flex items-center gap-1"><i class="ph ph-warning-circle"></i> Urgencia Crítica</p>
+                <p class="text-slate-600 mt-0.5">Despacho prioritario en el menor plazo posible.</p>
+              </div>
+              <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <p class="font-bold text-muni-navy flex items-center gap-1"><i class="ph ph-clock"></i> Atención Rutinaria</p>
+                <p class="text-slate-600 mt-0.5">Programación habitual en 24 a 48 h hábiles.</p>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
     <!-- =================================================================== -->
-    <!-- VISTA INTERNA 1: BACK-OFFICE (ANALISTA / COORDINADOR)               -->
+    <!-- VISTA INTERNA 1: BANDEJA OPERATIVA (/panel)                         -->
     <!-- =================================================================== -->
-    <section id="vista-backoffice" class="app-view hidden space-y-6">
+    <section id="vista-backoffice" class="app-view hidden space-y-5">
       <!-- Encabezado Operativo -->
       <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <span id="bo-role-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-muni-navy text-white uppercase">Rol</span>
-            <span id="bo-user-info" class="text-xs text-slate-600 font-medium"></span>
+            <span id="bo-role-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-muni-navy text-white">Rol</span>
+            <span id="bo-user-info" class="text-xs text-slate-500 font-medium"></span>
           </div>
           <h2 id="bo-panel-title" class="text-xl font-extrabold text-muni-navy mt-1">Bandeja Operativa Municipal</h2>
           <p id="bo-panel-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <label for="filtro-bandeja-oirs" class="font-semibold text-slate-600">Estado:</label>
-          <select id="filtro-bandeja-oirs" onchange="renderizarTablaBackoffice()" class="border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 font-semibold text-slate-700 focus:outline-none">
-            <option value="TODAS">Todos los registros operativos</option>
-            <option value="Ingresada">Ingresada</option>
-            <option value="Validada">Validada</option>
-            <option value="En espera">En espera (24h)</option>
-            <option value="Asignada">Asignada a Cuadrilla</option>
-            <option value="En reparación">En reparación</option>
-            <option value="Pendiente de validación">Pendiente de validación</option>
-            <option value="Cerrada">Cerrada</option>
-            <option value="Descartada">Descartada</option>
-          </select>
-          <button type="button" onclick="cargarBandejaOperativa(true)" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center gap-1 transition">
-            <i class="ph ph-arrows-clockwise"></i> Actualizar
-          </button>
-        </div>
+        <button type="button" onclick="cargarBandejaOperativa(true)" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition shrink-0">
+          <i class="ph ph-arrows-clockwise text-sm"></i> Actualizar datos
+        </button>
       </div>
 
       <!-- 5 Tarjetas KPI Superiores -->
       <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span id="kpi-label-1" class="text-slate-500 font-semibold block">Ingresadas</span>
-          <span id="kpi-count-1" class="text-2xl font-black text-muni-navy">0</span>
+          <span id="kpi-count-1" class="text-2xl font-black text-muni-navy mt-1 block">0</span>
         </div>
-        <div class="bg-amber-50 p-3.5 rounded-xl border border-amber-200 shadow-2xs">
+        <div class="bg-amber-50/70 p-4 rounded-xl border border-amber-200/80 shadow-2xs">
           <span id="kpi-label-2" class="text-amber-800 font-semibold block">En Espera</span>
-          <span id="kpi-count-2" class="text-2xl font-black text-amber-700">0</span>
+          <span id="kpi-count-2" class="text-2xl font-black text-amber-700 mt-1 block">0</span>
         </div>
-        <div class="bg-blue-50 p-3.5 rounded-xl border border-blue-200 shadow-2xs">
-          <span id="kpi-label-3" class="text-blue-800 font-semibold block">En Terreno</span>
-          <span id="kpi-count-3" class="text-2xl font-black text-blue-700">0</span>
+        <div class="bg-sky-50/70 p-4 rounded-xl border border-sky-200/80 shadow-2xs">
+          <span id="kpi-label-3" class="text-sky-800 font-semibold block">En Terreno</span>
+          <span id="kpi-count-3" class="text-2xl font-black text-sky-700 mt-1 block">0</span>
         </div>
-        <div class="bg-indigo-50 p-3.5 rounded-xl border border-indigo-200 shadow-2xs">
+        <div class="bg-indigo-50/70 p-4 rounded-xl border border-indigo-200/80 shadow-2xs">
           <span id="kpi-label-4" class="text-indigo-800 font-semibold block">Pend. Validación</span>
-          <span id="kpi-count-4" class="text-2xl font-black text-indigo-700">0</span>
+          <span id="kpi-count-4" class="text-2xl font-black text-indigo-700 mt-1 block">0</span>
         </div>
-        <div class="bg-emerald-50 p-3.5 rounded-xl border border-emerald-200 shadow-2xs col-span-2 sm:col-span-1">
+        <div class="bg-emerald-50/70 p-4 rounded-xl border border-emerald-200/80 shadow-2xs col-span-2 sm:col-span-1">
           <span id="kpi-label-5" class="text-emerald-800 font-semibold block">Cerradas</span>
-          <span id="kpi-count-5" class="text-2xl font-black text-emerald-700">0</span>
+          <span id="kpi-count-5" class="text-2xl font-black text-emerald-700 mt-1 block">0</span>
         </div>
       </div>
 
-      <!-- Tabla Transaccional Principal -->
+      <!-- Tabla Operativa con Buscador Rápido y Filtro por Estado -->
       <div class="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
+        <!-- Barra de búsqueda y filtro -->
+        <div class="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="relative flex-1 max-w-lg">
+            <i class="ph ph-magnifying-glass text-slate-400 text-base absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input type="search" id="buscador-bandeja-oirs" oninput="renderizarTablaBackoffice()" placeholder="Buscar por código (ej. CQ-2026-0101), sector o descripción..." class="w-full pl-10 pr-8 py-2.5 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-muni-emerald focus:border-muni-emerald focus:outline-none">
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 text-xs">
+            <div class="flex items-center gap-2">
+              <label for="filtro-bandeja-oirs" class="font-semibold text-slate-600">Estado:</label>
+              <select id="filtro-bandeja-oirs" onchange="renderizarTablaBackoffice()" class="border border-slate-300 rounded-xl px-3 py-2 bg-white font-semibold text-slate-700 focus:ring-2 focus:ring-muni-emerald focus:outline-none">
+                <option value="TODAS">Todos los estados</option>
+                <option value="Ingresada">Ingresada</option>
+                <option value="Validada">Validada</option>
+                <option value="En espera">En espera</option>
+                <option value="Asignada">Asignada</option>
+                <option value="En reparación">En reparación</option>
+                <option value="Pendiente de validación">Pendiente de validación</option>
+                <option value="Cerrada">Cerrada</option>
+                <option value="Descartada">Descartada</option>
+              </select>
+            </div>
+            <span id="bo-contador-resultados" class="text-[11px] font-semibold text-slate-500 bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg">0 registros</span>
+          </div>
+        </div>
+
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
-              <tr class="bg-slate-100 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-bold">
+              <tr class="bg-slate-100/90 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-bold tracking-wide">
                 <th class="p-3.5">Código / Fecha</th>
-                <th class="p-3.5">Categoría & Ubicación GPS</th>
-                <th class="p-3.5">1. Pertinencia (Analista)</th>
-                <th class="p-3.5">2. Gravedad</th>
-                <th class="p-3.5">Estado BPMN</th>
-                <th class="p-3.5">3. Coordinación / Cuadrilla / Cierre</th>
+                <th class="p-3.5">Incidencia y Ubicación</th>
+                <th class="p-3.5">Evaluación</th>
+                <th class="p-3.5">Prioridad</th>
+                <th class="p-3.5">Estado</th>
+                <th class="p-3.5">Gestión / Asignación</th>
               </tr>
             </thead>
             <tbody id="tbody-oirs" class="divide-y divide-slate-200">
@@ -381,20 +463,20 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- VISTA INTERNA 2: OPERACIÓN CUADRILLA EN TERRENO (RESPONSIVE REAL)   -->
+    <!-- VISTA INTERNA 2: OPERACIÓN CUADRILLA EN TERRENO (/cuadrilla)        -->
     <!-- =================================================================== -->
     <section id="vista-cuadrilla" class="app-view hidden max-w-2xl mx-auto space-y-4">
       <div class="bg-muni-navy text-white rounded-2xl p-5 shadow-md flex items-center justify-between gap-4">
         <div class="min-w-0">
-          <span class="text-[10px] uppercase font-bold tracking-wider bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded">Operación en Terreno</span>
+          <span class="text-[10px] uppercase font-bold tracking-wider bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full">Operación en Terreno</span>
           <h2 id="cuadrilla-header-titulo" class="text-lg sm:text-xl font-extrabold mt-1 truncate">Cuadrilla Municipal</h2>
           <p id="cuadrilla-header-subtitulo" class="text-xs text-slate-300 truncate"></p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button type="button" onclick="cargarBandejaOperativa(true)" title="Actualizar órdenes" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-lg transition">
+          <button type="button" onclick="cargarBandejaOperativa(true)" title="Actualizar órdenes" class="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-lg transition">
             <i class="ph ph-arrows-clockwise"></i>
           </button>
-          <div class="w-10 h-10 rounded-xl bg-muni-emerald flex items-center justify-center text-xl">
+          <div class="w-11 h-11 rounded-xl bg-muni-emerald flex items-center justify-center text-xl">
             <i class="ph ph-truck"></i>
           </div>
         </div>
@@ -402,8 +484,11 @@
 
       <!-- Selector de Orden de Trabajo Asignada -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 text-xs space-y-2">
-        <label for="select-orden-cuadrilla" class="font-bold text-slate-700 uppercase tracking-wider text-[11px] block">Orden de Trabajo Asignada</label>
-        <select id="select-orden-cuadrilla" onchange="cargarFichaCuadrilla()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 font-semibold text-slate-800 text-xs sm:text-sm focus:ring-2 focus:ring-muni-emerald focus:outline-none">
+        <div class="flex items-center justify-between gap-2">
+          <label for="select-orden-cuadrilla" class="font-bold text-slate-700 uppercase tracking-wider text-[11px]">Orden de Trabajo Asignada</label>
+          <span id="cuadrilla-contador-ordenes" class="text-[11px] font-semibold text-slate-500"></span>
+        </div>
+        <select id="select-orden-cuadrilla" onchange="cargarFichaCuadrilla()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-3 font-semibold text-slate-800 text-xs sm:text-sm focus:ring-2 focus:ring-muni-emerald focus:outline-none">
           <!-- Opciones dinámicas -->
         </select>
       </div>
@@ -421,7 +506,7 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
       <span>© 2026 Ilustre Municipalidad de Coquimbo · Dirección de Aseo y Ornato</span>
       <span class="flex items-center gap-1.5">
-        <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sistema en línea
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Portal oficial en línea
       </span>
     </div>
   </footer>
@@ -433,7 +518,7 @@
         <div>
           <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Acceso Institucional</span>
           <h2 class="text-lg font-extrabold mt-0.5">Ingreso de Funcionarios</h2>
-          <p class="text-xs text-slate-300 mt-0.5">Analista, Coordinador de Obras y Cuadrillas</p>
+          <p class="text-xs text-slate-300 mt-0.5">Analistas, Coordinación de Obras y Cuadrillas</p>
         </div>
         <button type="button" onclick="cerrarModalLogin()" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-200">
           <i class="ph ph-x text-lg"></i>
@@ -457,7 +542,7 @@
         </button>
 
         <p class="text-[11px] text-slate-500 text-center">
-          Al autenticarte accederás automáticamente al panel correspondiente a tu rol municipal.
+          Serás redirigido automáticamente al panel asignado a tu perfil municipal.
         </p>
       </form>
     </div>
@@ -479,7 +564,7 @@
   </div>
 
   <!-- ==================== TOAST DE RETROALIMENTACIÓN ==================== -->
-  <div id="toast-msg" class="fixed bottom-5 right-5 hidden bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 text-xs z-50 max-w-sm">
+  <div id="toast-msg" role="status" aria-live="polite" class="fixed bottom-5 right-5 hidden bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 text-xs z-50 max-w-sm">
     <i id="toast-icon" class="ph ph-check-circle text-emerald-400 text-lg shrink-0"></i>
     <span id="toast-text">Acción completada</span>
   </div>

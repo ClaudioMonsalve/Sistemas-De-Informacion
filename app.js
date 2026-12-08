@@ -8,14 +8,12 @@ function resolverApiBase() {
     return String(window.APP_API_URL).replace(/\/$/, '');
   }
   const { protocol, hostname, port } = window.location;
-  // Si se abre como archivo local o desde un servidor dev distinto al puerto 3000
   if (protocol === 'file:') {
     return 'http://localhost:3000';
   }
   if ((hostname === 'localhost' || hostname === '127.0.0.1') && port && port !== '3000') {
     return 'http://localhost:3000';
   }
-  // En producción o servido directamente desde NestJS (mismo origen)
   return '';
 }
 
@@ -43,15 +41,23 @@ try {
   authUser = null;
 }
 
+let vistaActual = 'vista-publica';
 let coordsActuales = { lat: -29.9533, lng: -71.3395 };
 let archivoWebSeleccionado = null;
 let archivoCuadrillaSeleccionado = null;
 let ordenCuadrillaActivaId = null;
 
+// Instancias de mapas Leaflet
+let mapaPublico = null;
+let marcadorPublico = null;
+let mapaCuadrilla = null;
+
 // ==================== INICIALIZACIÓN ====================
 window.addEventListener('DOMContentLoaded', async () => {
+  inicializarMapaPublico();
   actualizarContadorTexto();
   actualizarBadgeGpsWeb();
+  sincronizarBotonesCategoria(document.getElementById('vecino-categoria')?.value || 'Aseo');
 
   await verificarSesionGuardada();
   actualizarHeaderAuth();
@@ -100,6 +106,14 @@ function escapeHtml(value) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function normalizarTextoBusqueda(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
 }
 
 function esRolFuncionario(rol) {
@@ -160,19 +174,79 @@ function renderizarMiniaturaEvidencia(url, etiqueta, claseImg = 'w-16 h-16') {
   return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-mono text-[10px]"><i class="ph ph-image"></i> ${escapeHtml(url)}</span>`;
 }
 
-function obtenerEstilosEstado(estado) {
+function obtenerConfigEstado(estado) {
   switch (estado) {
-    case 'Ingresada': return 'bg-purple-100 text-purple-800 border border-purple-200';
-    case 'Validada': return 'bg-teal-100 text-teal-800 border border-teal-200';
-    case 'En espera': return 'bg-amber-100 text-amber-800 border border-amber-200';
-    case 'Asignada': return 'bg-blue-100 text-blue-800 border border-blue-200';
-    case 'En reparación': return 'bg-sky-100 text-sky-900 border border-sky-300';
-    case 'Pendiente de validación': return 'bg-indigo-100 text-indigo-800 border border-indigo-200';
-    case 'Cerrada': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+    case 'Ingresada':
+      return {
+        pill: 'bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200',
+        dot: 'bg-violet-500',
+        label: 'Ingresada'
+      };
+    case 'Validada':
+      return {
+        pill: 'bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-200',
+        dot: 'bg-teal-500',
+        label: 'Validada'
+      };
+    case 'En espera':
+      return {
+        pill: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200',
+        dot: 'bg-amber-500',
+        label: 'En espera'
+      };
+    case 'Asignada':
+      return {
+        pill: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200',
+        dot: 'bg-blue-500',
+        label: 'Asignada'
+      };
+    case 'En reparación':
+      return {
+        pill: 'bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-200',
+        dot: 'bg-sky-500',
+        label: 'En reparación'
+      };
+    case 'Pendiente de validación':
+      return {
+        pill: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200',
+        dot: 'bg-indigo-500',
+        label: 'Pendiente de validación'
+      };
+    case 'Cerrada':
+      return {
+        pill: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200',
+        dot: 'bg-emerald-500',
+        label: 'Cerrada'
+      };
     case 'Descartada':
-    case 'Descartada_GPS': return 'bg-rose-100 text-rose-800 border border-rose-200';
-    default: return 'bg-slate-100 text-slate-700 border border-slate-200';
+      return {
+        pill: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200',
+        dot: 'bg-rose-500',
+        label: 'Descartada'
+      };
+    case 'Descartada_GPS':
+      return {
+        pill: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200',
+        dot: 'bg-rose-500',
+        label: 'Fuera de límite'
+      };
+    default:
+      return {
+        pill: 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200',
+        dot: 'bg-slate-400',
+        label: estado || 'Sin estado'
+      };
   }
+}
+
+function renderizarBadgeEstado(estado) {
+  const cfg = obtenerConfigEstado(estado);
+  return `
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap ${cfg.pill}">
+      <span class="w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}"></span>
+      ${escapeHtml(cfg.label)}
+    </span>
+  `;
 }
 
 function obtenerEtiquetaRol(rol) {
@@ -228,8 +302,8 @@ async function apiFetch(path, options = {}) {
 
   if (res.status === 401) {
     limpiarSesionLocal();
-    actualizarHeaderAuth();
     irAPortalPublico();
+    actualizarHeaderAuth();
   }
 
   if (!res.ok) {
@@ -241,22 +315,127 @@ async function apiFetch(path, options = {}) {
   return data;
 }
 
+// ==================== MAPAS LEAFLET (OPENSTREETMAP) ====================
+function crearIconoPinMapa(esValido = true, variante = 'publico') {
+  const bg = variante === 'cuadrilla'
+    ? '#0c2340'
+    : esValido
+      ? '#059669'
+      : '#e11d48';
+  const iconColor = variante === 'cuadrilla' ? '#6ee7b7' : '#ffffff';
+
+  return L.divIcon({
+    className: 'muni-pin-icon',
+    html: `
+      <div style="width:36px;height:36px;border-radius:9999px;background:${bg};color:${iconColor};display:flex;align-items:center;justify-content:center;border:3px solid #ffffff;box-shadow:0 6px 14px rgba(15,23,42,0.32);">
+        <i class="ph ph-map-pin-fill" style="font-size:18px;line-height:1;"></i>
+      </div>
+    `,
+    iconSize: [36, 36],
+    iconAnchor: [18, 18]
+  });
+}
+
+function inicializarMapaPublico() {
+  const contenedor = document.getElementById('mapa-incidencia');
+  if (!contenedor || typeof window.L === 'undefined') return;
+  if (mapaPublico) return;
+
+  mapaPublico = L.map(contenedor, {
+    center: [coordsActuales.lat, coordsActuales.lng],
+    zoom: 14,
+    zoomControl: true
+  });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(mapaPublico);
+
+  marcadorPublico = L.marker([coordsActuales.lat, coordsActuales.lng], {
+    draggable: true,
+    icon: crearIconoPinMapa(esDentroDeCoquimbo(coordsActuales.lat, coordsActuales.lng))
+  }).addTo(mapaPublico);
+
+  mapaPublico.on('click', ev => {
+    const lat = Number(ev.latlng.lat.toFixed(6));
+    const lng = Number(ev.latlng.lng.toFixed(6));
+    setCoordenadasVecino(lat, lng);
+  });
+
+  marcadorPublico.on('dragend', () => {
+    const pos = marcadorPublico.getLatLng();
+    const lat = Number(pos.lat.toFixed(6));
+    const lng = Number(pos.lng.toFixed(6));
+    setCoordenadasVecino(lat, lng);
+  });
+}
+
+function actualizarPinMapaPublico(centrar = true) {
+  if (!mapaPublico || !marcadorPublico || typeof window.L === 'undefined') return;
+  const latLng = [coordsActuales.lat, coordsActuales.lng];
+  marcadorPublico.setLatLng(latLng);
+  marcadorPublico.setIcon(crearIconoPinMapa(esDentroDeCoquimbo(coordsActuales.lat, coordsActuales.lng)));
+  if (centrar) {
+    mapaPublico.setView(latLng, Math.max(mapaPublico.getZoom(), 14), { animate: true });
+  }
+}
+
+function refrescarTamanoMapaPublico() {
+  if (!mapaPublico) {
+    inicializarMapaPublico();
+  }
+  if (mapaPublico) {
+    setTimeout(() => {
+      mapaPublico.invalidateSize();
+      mapaPublico.setView([coordsActuales.lat, coordsActuales.lng], mapaPublico.getZoom());
+    }, 120);
+  }
+}
+
+function inicializarMapaCuadrilla(lat, lng) {
+  const contenedor = document.getElementById('mapa-cuadrilla');
+  if (!contenedor || typeof window.L === 'undefined') return;
+
+  if (mapaCuadrilla) {
+    mapaCuadrilla.remove();
+    mapaCuadrilla = null;
+  }
+
+  const latNum = Number(lat);
+  const lngNum = Number(lng);
+  if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
+
+  mapaCuadrilla = L.map(contenedor, {
+    center: [latNum, lngNum],
+    zoom: 16,
+    zoomControl: true,
+    scrollWheelZoom: false
+  });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(mapaCuadrilla);
+
+  L.marker([latNum, lngNum], {
+    icon: crearIconoPinMapa(true, 'cuadrilla')
+  }).addTo(mapaCuadrilla);
+
+  setTimeout(() => mapaCuadrilla?.invalidateSize(), 150);
+}
+
 // ==================== VISTAS & RUTEO POR ROL ====================
 function mostrarVistaUnica(idVista) {
+  vistaActual = idVista;
   document.querySelectorAll('.app-view').forEach(el => el.classList.add('hidden'));
   const target = document.getElementById(idVista);
   if (target) target.classList.remove('hidden');
 
-  const btnPanel = document.getElementById('btn-nav-panel');
-  const btnPub = document.getElementById('btn-nav-publico');
-  if (btnPanel && btnPub) {
-    const enPublico = idVista === 'vista-publica';
-    btnPanel.className = enPublico
-      ? 'px-3 py-2 rounded-xl bg-muni-navyLight hover:bg-white/15 border border-slate-600/60 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition'
-      : 'px-3 py-2 rounded-xl bg-muni-emerald hover:bg-muni-emeraldDark text-white text-xs font-bold flex items-center gap-1.5 shadow transition';
-    btnPub.className = enPublico
-      ? 'px-3 py-2 rounded-xl bg-muni-emerald hover:bg-muni-emeraldDark text-white text-xs font-bold flex items-center gap-1.5 shadow transition'
-      : 'px-3 py-2 rounded-xl bg-muni-navyLight hover:bg-white/15 border border-slate-600/60 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition';
+  actualizarHeaderAuth();
+
+  if (idVista === 'vista-publica') {
+    refrescarTamanoMapaPublico();
   }
 }
 
@@ -282,8 +461,8 @@ async function abrirPanelSegunRol(actualizarUrl = true) {
     const cod = authUser.codigo_cuadrilla || 'TERRENO';
     document.getElementById('cuadrilla-header-titulo').textContent = `Cuadrilla ${cod}`;
     document.getElementById('cuadrilla-header-subtitulo').textContent = `Responsable: ${authUser.nombre}`;
-    actualizarSelectorCuadrilla();
     mostrarVistaUnica('vista-cuadrilla');
+    actualizarSelectorCuadrilla();
     actualizarUrlNavegador('/cuadrilla', actualizarUrl);
   } else {
     irAPortalPublico(actualizarUrl);
@@ -302,6 +481,7 @@ function cambiarTabMovilPublico(tab) {
     colSeg.classList.add('hidden', 'lg:block');
     btnRep.className = 'py-2.5 rounded-xl bg-muni-navy text-white shadow-xs flex items-center justify-center gap-1.5 transition';
     btnSeg.className = 'py-2.5 rounded-xl text-slate-600 flex items-center justify-center gap-1.5 transition';
+    refrescarTamanoMapaPublico();
   } else {
     colReporte.classList.add('hidden', 'lg:block');
     colSeg.classList.remove('hidden');
@@ -339,17 +519,40 @@ async function verificarSesionGuardada() {
 
 function actualizarHeaderAuth() {
   const btnLogin = document.getElementById('btn-abrir-login');
+  const btnVolverPanel = document.getElementById('btn-volver-panel');
   const authControls = document.getElementById('header-auth-controls');
-  if (authToken && authUser && esRolFuncionario(authUser.rol)) {
-    btnLogin.classList.add('hidden');
+  const autenticado = Boolean(authToken && authUser && esRolFuncionario(authUser.rol));
+  const enVistaPublica = vistaActual === 'vista-publica';
+
+  // Ocultar todos los bloques primero
+  btnLogin.classList.add('hidden');
+  btnVolverPanel.classList.add('hidden');
+  btnVolverPanel.classList.remove('flex');
+  authControls.classList.add('hidden');
+  authControls.classList.remove('flex');
+
+  if (enVistaPublica) {
+    // En / solo se muestra el acceso correspondiente a funcionarios
+    if (autenticado) {
+      btnVolverPanel.classList.remove('hidden');
+      btnVolverPanel.classList.add('flex');
+    } else {
+      btnLogin.classList.remove('hidden');
+    }
+    return;
+  }
+
+  // En /panel y /cuadrilla se muestra únicamente nombre/rol + cerrar sesión
+  if (autenticado) {
     authControls.classList.remove('hidden');
     authControls.classList.add('flex');
     document.getElementById('header-user-name').textContent = authUser.nombre;
-    document.getElementById('header-user-role').textContent = obtenerEtiquetaRol(authUser.rol);
+    const rolLabel = authUser.rol === 'cuadrilla' && authUser.codigo_cuadrilla
+      ? `Cuadrilla ${authUser.codigo_cuadrilla}`
+      : obtenerEtiquetaRol(authUser.rol);
+    document.getElementById('header-user-role').textContent = rolLabel;
   } else {
     btnLogin.classList.remove('hidden');
-    authControls.classList.add('hidden');
-    authControls.classList.remove('flex');
   }
 }
 
@@ -393,7 +596,6 @@ async function procesarLogin(event) {
     }
 
     guardarSesionLocal(data.access_token, data.user);
-    actualizarHeaderAuth();
     cerrarModalLogin();
     document.getElementById('form-login-modal').reset();
 
@@ -409,7 +611,6 @@ async function procesarLogin(event) {
 
 function cerrarSesion() {
   limpiarSesionLocal();
-  actualizarHeaderAuth();
   irAPortalPublico();
   notificarToast('Sesión cerrada correctamente');
 }
@@ -417,14 +618,14 @@ function cerrarSesion() {
 // ==================== PORTAL PÚBLICO CIUDADANO ====================
 function capturarGPSReal() {
   if (!navigator.geolocation) {
-    notificarToast('Tu navegador no soporta Geolocalización HTML5.', true);
+    notificarToast('Tu navegador no soporta geolocalización.', true);
     return;
   }
 
   const btn = document.getElementById('btn-gps-real');
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = '<i class="ph ph-spinner animate-spin"></i> Detectando...';
+    btn.innerHTML = '<i class="ph ph-spinner animate-spin text-sm"></i> Detectando...';
   }
 
   navigator.geolocation.getCurrentPosition(
@@ -432,28 +633,28 @@ function capturarGPSReal() {
       const lat = Number(pos.coords.latitude.toFixed(6));
       const lng = Number(pos.coords.longitude.toFixed(6));
       const sectorInput = document.getElementById('vecino-sector');
-      const ref = sectorInput.value.trim() || `Ubicación GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      const ref = sectorInput.value.trim() || `Ubicación actual (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
       setCoordenadasVecino(lat, lng, ref);
 
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = '<i class="ph ph-crosshair"></i> Detectar mi GPS';
+        btn.innerHTML = '<i class="ph ph-crosshair text-sm"></i> Detectar mi GPS';
       }
 
       const valido = esDentroDeCoquimbo(lat, lng);
       notificarToast(
         valido
-          ? 'Ubicación GPS real capturada dentro de Coquimbo'
-          : 'Ubicación GPS fuera de los límites comunales de Coquimbo',
+          ? 'Ubicación detectada dentro de la comuna de Coquimbo'
+          : 'Tu ubicación actual se encuentra fuera de la comuna de Coquimbo',
         !valido
       );
     },
     err => {
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = '<i class="ph ph-crosshair"></i> Detectar mi GPS';
+        btn.innerHTML = '<i class="ph ph-crosshair text-sm"></i> Detectar mi GPS';
       }
-      notificarToast(`No se pudo obtener ubicación GPS (${err.message}).`, true);
+      notificarToast(`No se pudo obtener tu ubicación (${err.message}).`, true);
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   );
@@ -461,59 +662,81 @@ function capturarGPSReal() {
 
 function setCoordenadasVecino(lat, lng, sector) {
   coordsActuales = { lat: Number(lat), lng: Number(lng) };
-  document.getElementById('vecino-coords').value = `${coordsActuales.lat.toFixed(4)}, ${coordsActuales.lng.toFixed(4)}`;
+  const textoCoords = `${coordsActuales.lat.toFixed(4)}, ${coordsActuales.lng.toFixed(4)}`;
+
+  const hiddenCoords = document.getElementById('vecino-coords');
+  if (hiddenCoords) hiddenCoords.value = textoCoords;
+
+  const labelCoords = document.getElementById('vecino-coords-label');
+  if (labelCoords) labelCoords.textContent = `Pin: ${textoCoords}`;
+
   if (sector !== undefined) {
     document.getElementById('vecino-sector').value = sector;
   }
+
+  actualizarPinMapaPublico(sector !== undefined);
   actualizarBadgeGpsWeb();
 }
 
 function actualizarBadgeGpsWeb() {
   const valido = esDentroDeCoquimbo(coordsActuales.lat, coordsActuales.lng);
   const badge = document.getElementById('badge-gps-vecino');
-  const pin = document.getElementById('pin-mapa-publico');
   const alerta = document.getElementById('alerta-validacion-vecino');
 
   if (valido) {
-    badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800';
-    badge.textContent = '✓ Dentro de Límite Comunal (Coquimbo)';
-    if (pin) pin.className = 'relative w-9 h-9 rounded-full bg-muni-emerald text-white flex items-center justify-center shadow-lg ring-4 ring-white/80';
+    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200';
+    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Comuna de Coquimbo';
     alerta.classList.add('hidden');
   } else {
-    badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800';
-    badge.textContent = '✕ Fuera de Límite Comunal';
-    if (pin) pin.className = 'relative w-9 h-9 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-lg ring-4 ring-white/80';
+    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200';
+    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Fuera de límite comunal';
     mostrarAlertaFormulario(
       'error',
-      `<strong>Ubicación fuera de Coquimbo:</strong> Las coordenadas (<code>${coordsActuales.lat.toFixed(4)}, ${coordsActuales.lng.toFixed(4)}</code>) no pertenecen a la comuna. Los reportes fuera de límite se descartan automáticamente por geofencing.`
+      '<strong>Ubicación fuera de Coquimbo:</strong> El punto marcado en el mapa no pertenece al territorio comunal de Coquimbo. Ajusta el pin dentro de la comuna para que tu solicitud sea atendida.'
     );
   }
 }
 
-function seleccionarCategoriaPublica(categoria, btnEl) {
-  document.getElementById('vecino-categoria').value = categoria;
+function seleccionarCategoriaPublica(categoria) {
+  const inputCat = document.getElementById('vecino-categoria');
+  if (inputCat) inputCat.value = categoria;
   sincronizarBotonesCategoria(categoria);
 }
 
 function sincronizarBotonesCategoria(categoria) {
   document.querySelectorAll('.cat-btn').forEach(btn => {
     const activo = btn.dataset.cat === categoria;
+    const isWide = btn.dataset.cat === 'Agua Potable (Sanitaria Externa)';
+    const colSpanClass = isWide ? 'col-span-2 sm:col-span-2' : '';
+
     btn.className = activo
-      ? 'cat-btn p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-900 text-left flex items-center gap-2 transition'
-      : 'cat-btn p-2.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-center gap-2 transition';
-    const span = btn.querySelector('span');
-    if (span) span.className = activo ? 'text-xs font-bold leading-tight' : 'text-xs font-semibold leading-tight';
+      ? `cat-btn ${colSpanClass} p-3 rounded-xl border-2 border-muni-emerald bg-emerald-50/80 text-emerald-950 text-left flex items-start gap-2.5 shadow-2xs transition`
+      : `cat-btn ${colSpanClass} p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 text-left flex items-start gap-2.5 transition`;
+
+    const iconWrap = btn.querySelector('span');
+    if (iconWrap) {
+      iconWrap.className = activo
+        ? 'w-8 h-8 rounded-lg bg-muni-emerald text-white flex items-center justify-center text-lg shrink-0'
+        : 'w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center text-lg shrink-0';
+    }
+
+    const title = btn.querySelector('.cat-title');
+    if (title) {
+      title.className = activo
+        ? 'cat-title block text-xs font-bold leading-tight'
+        : 'cat-title block text-xs font-semibold leading-tight';
+    }
   });
 }
 
 function actualizarContadorTexto() {
   const txt = document.getElementById('vecino-descripcion').value.trim();
   const contador = document.getElementById('contador-caracteres');
-  contador.textContent = `${txt.length} / mín. 20 caracteres`;
+  contador.textContent = `${txt.length} / mín. 20`;
   contador.className =
     txt.length >= 20
       ? 'text-xs font-mono font-semibold text-emerald-700'
-      : 'text-xs font-mono font-bold text-rose-600';
+      : 'text-xs font-mono font-semibold text-slate-500';
 }
 
 function manejarArchivoVecinoWeb(input) {
@@ -527,7 +750,7 @@ function manejarArchivoVecinoWeb(input) {
   if (!file) {
     archivoWebSeleccionado = null;
     nombreEl.textContent = 'Tomar o adjuntar fotografía (.jpg o .png)';
-    estadoEl.textContent = 'Obligatoria';
+    estadoEl.textContent = 'Obligatoria (.jpg / .png)';
     estadoEl.className = 'text-xs font-semibold text-slate-500';
     previewWrap.classList.add('hidden');
     return;
@@ -537,19 +760,20 @@ function manejarArchivoVecinoWeb(input) {
     archivoWebSeleccionado = null;
     input.value = '';
     nombreEl.textContent = file.name;
-    estadoEl.textContent = '✕ Formato inválido';
+    estadoEl.textContent = 'Formato no admitido';
     estadoEl.className = 'text-xs font-bold text-rose-600';
     previewWrap.classList.add('hidden');
     mostrarAlertaFormulario(
       'warning',
-      `<strong>Formato no permitido:</strong> El archivo <code>${escapeHtml(file.name)}</code> no es una imagen válida. Adjunta un archivo <code>.jpg</code> o <code>.png</code>.`
+      `<strong>Formato no permitido:</strong> El archivo <code>${escapeHtml(file.name)}</code> no es una imagen válida. Adjunta una fotografía en formato <code>.jpg</code> o <code>.png</code>.`
     );
+    notificarToast('Solo se admiten fotografías en formato .jpg o .png', true);
     return;
   }
 
   archivoWebSeleccionado = file;
   nombreEl.textContent = file.name;
-  estadoEl.textContent = '✓ Imagen válida';
+  estadoEl.textContent = 'Fotografía lista';
   estadoEl.className = 'text-xs font-semibold text-emerald-700';
   previewImg.src = URL.createObjectURL(file);
   previewMeta.textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KB`;
@@ -563,11 +787,11 @@ function mostrarAlertaFormulario(tipo, htmlMsg) {
   const alerta = document.getElementById('alerta-validacion-vecino');
   alerta.classList.remove('hidden');
   if (tipo === 'error') {
-    alerta.className = 'p-4 rounded-xl border bg-rose-50 border-rose-300 text-rose-800 text-xs leading-relaxed';
+    alerta.className = 'p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-xs leading-relaxed';
   } else if (tipo === 'warning') {
-    alerta.className = 'p-4 rounded-xl border bg-amber-50 border-amber-300 text-amber-900 text-xs leading-relaxed';
+    alerta.className = 'p-4 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-xs leading-relaxed';
   } else {
-    alerta.className = 'p-4 rounded-xl border bg-emerald-50 border-emerald-300 text-emerald-900 text-xs leading-relaxed';
+    alerta.className = 'p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs leading-relaxed';
   }
   alerta.innerHTML = htmlMsg;
 }
@@ -583,18 +807,22 @@ async function procesarEnvioVecino(e) {
 
   if (sector.length < 3) {
     mostrarAlertaFormulario('error', 'Indica la dirección o sector de referencia del incidente.');
+    notificarToast('Falta indicar la dirección o sector de referencia', true);
     return;
   }
   if (!correo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
-    mostrarAlertaFormulario('error', 'Ingresa un correo electrónico válido para recibir notificaciones de estado.');
+    mostrarAlertaFormulario('error', 'Ingresa un correo electrónico válido para recibir notificaciones de avance.');
+    notificarToast('Ingresa un correo electrónico válido', true);
     return;
   }
   if (descripcion.length < 20) {
-    mostrarAlertaFormulario('error', 'La descripción detallada debe tener al menos 20 caracteres.');
+    mostrarAlertaFormulario('error', 'Describe el problema con al menos 20 caracteres para facilitar la atención.');
+    notificarToast('La descripción debe tener al menos 20 caracteres', true);
     return;
   }
   if (!archivoWebSeleccionado || !esImagenArchivoValida(archivoWebSeleccionado)) {
     mostrarAlertaFormulario('warning', 'Debes adjuntar obligatoriamente una fotografía en formato <code>.jpg</code> o <code>.png</code>.');
+    notificarToast('Adjunta una fotografía de respaldo (.jpg o .png)', true);
     return;
   }
 
@@ -625,22 +853,21 @@ async function procesarEnvioVecino(e) {
     if (data.bloqueado_gps || data.estado === 'Descartada_GPS') {
       mostrarAlertaFormulario(
         'error',
-        `<strong>Descartado por Geofencing GPS:</strong> El código <code>${escapeHtml(codigo)}</code> quedó fuera del límite comunal de Coquimbo y no ingresó a las bandejas operativas.`
+        `<strong>Ubicación fuera del límite comunal:</strong> El reporte <code>${escapeHtml(codigo)}</code> quedó registrado fuera de la comuna de Coquimbo y no ingresó a despacho municipal.`
       );
-      notificarToast(`Reporte ${codigo} descartado por ubicación fuera de Coquimbo`, true);
+      notificarToast(`Reporte ${codigo} fuera de límite comunal`, true);
     } else {
       mostrarAlertaFormulario(
         'ok',
-        `<strong>¡Reporte ingresado correctamente!</strong> Guarda tu código de seguimiento: <code class="font-bold text-emerald-950">${escapeHtml(codigo)}</code>. Te notificaremos las actualizaciones a <strong>${escapeHtml(correo)}</strong>.`
+        `<strong>Reporte registrado correctamente.</strong> Tu código de seguimiento es <code class="font-bold text-emerald-950">${escapeHtml(codigo)}</code>. Enviaremos las actualizaciones a <strong>${escapeHtml(correo)}</strong>.`
       );
-      notificarToast(`Reporte ${codigo} registrado con éxito`);
+      notificarToast(`Reporte ${codigo} ingresado con éxito`);
 
       document.getElementById('vecino-descripcion').value = '';
       document.getElementById('vecino-foto-file').value = '';
       manejarArchivoVecinoWeb(document.getElementById('vecino-foto-file'));
       actualizarContadorTexto();
 
-      // En pantallas móviles, cambiar al tab de seguimiento para ver el comprobante
       if (window.innerWidth < 1024) {
         cambiarTabMovilPublico('seguimiento');
       }
@@ -654,16 +881,11 @@ async function procesarEnvioVecino(e) {
 }
 
 // ==================== BUSCADOR PÚBLICO DE TRAZABILIDAD ====================
-function cargarCodigoRapido(cod) {
-  document.getElementById('input-buscador-codigo').value = cod;
-  buscarEstadoReclamo();
-}
-
 async function buscarEstadoReclamo() {
   const cod = document.getElementById('input-buscador-codigo').value.trim().toUpperCase();
   const box = document.getElementById('resultado-buscador-box');
   if (!cod) {
-    box.innerHTML = '<p class="text-slate-500">Ingresa un código de seguimiento para consultar el estado de tu reporte.</p>';
+    box.innerHTML = '<p class="text-slate-500">Ingresa tu código de seguimiento para consultar el estado de tu solicitud.</p>';
     return;
   }
 
@@ -677,7 +899,6 @@ async function buscarEstadoReclamo() {
       return;
     }
 
-    const badgeClase = obtenerEstilosEstado(item.estado);
     const cuadrillaCod = item.ordenes_trabajo?.cuadrillas?.codigo_cuadrilla || null;
     const fotoFinal = item.ordenes_trabajo?.foto_final_url || null;
     const comentarioCierre = item.ordenes_trabajo?.comentario_cierre || null;
@@ -689,16 +910,15 @@ async function buscarEstadoReclamo() {
           <span class="font-mono font-extrabold text-sm text-muni-navy">${escapeHtml(item.codigo_seguimiento)}</span>
           <span class="text-slate-400 ml-1">· ${escapeHtml(formatearFecha(item.fecha_ingreso))}</span>
         </div>
-        <span class="px-2.5 py-0.5 rounded-full font-bold text-[11px] ${badgeClase}">${escapeHtml(item.estado)}</span>
+        ${renderizarBadgeEstado(item.estado)}
       </div>
 
       <div class="flex items-start gap-3 pt-1">
         ${renderizarMiniaturaEvidencia(item.foto_inicial_url, `Evidencia inicial ${item.codigo_seguimiento}`, 'w-16 h-16')}
         <div class="space-y-1 text-slate-700 min-w-0 flex-1">
-          <p><strong>Categoría:</strong> ${escapeHtml(item.categoria)} <span class="text-[11px] text-slate-500">(${escapeHtml(item.gravedad || 'Rutina')})</span></p>
+          <p><strong>Categoría:</strong> ${escapeHtml(item.categoria)} <span class="text-[11px] text-slate-500">· Prioridad ${escapeHtml(item.gravedad || 'Rutina')}</span></p>
           <p><strong>Ubicación:</strong> ${escapeHtml(item.sector)}</p>
-          <p class="font-mono text-[10px] text-slate-500">GPS: ${Number(item.latitud).toFixed(4)}, ${Number(item.longitud).toFixed(4)}</p>
-          <p><strong>Cuadrilla asignada:</strong> ${cuadrillaCod ? `<span class="font-mono font-bold text-blue-700">${escapeHtml(cuadrillaCod)}</span>` : 'Pendiente de despacho'}</p>
+          <p><strong>Cuadrilla asignada:</strong> ${cuadrillaCod ? `<span class="font-mono font-bold text-blue-700">${escapeHtml(cuadrillaCod)}</span>` : 'Por asignar'}</p>
         </div>
       </div>
 
@@ -707,7 +927,7 @@ async function buscarEstadoReclamo() {
       ${item.estado === 'Cerrada' ? `
         <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <p class="font-bold text-[11px] uppercase flex items-center gap-1"><i class="ph ph-check-circle text-emerald-600 text-sm"></i> Resolución / Cierre Validado</p>
+            <p class="font-bold text-[11px] uppercase flex items-center gap-1"><i class="ph ph-check-circle text-emerald-600 text-sm"></i> Resolución Validada</p>
             ${fechaCierre ? `<span class="text-[10px] text-emerald-700 font-mono">${escapeHtml(formatearFecha(fechaCierre))}</span>` : ''}
           </div>
           <p class="text-xs">${escapeHtml(comentarioCierre || 'Trabajo finalizado y validado por Coordinación de Obras.')}</p>
@@ -720,23 +940,23 @@ async function buscarEstadoReclamo() {
         </div>
       ` : item.estado === 'Pendiente de validación' ? `
         <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 space-y-1">
-          <p class="font-bold text-[11px] uppercase"><i class="ph ph-hourglass-medium"></i> Trabajo finalizado · En validación final</p>
+          <p class="font-bold text-[11px] uppercase flex items-center gap-1"><i class="ph ph-hourglass-medium"></i> Trabajo finalizado · En revisión de cierre</p>
           ${comentarioCierre ? `<p>${escapeHtml(comentarioCierre)}</p>` : ''}
         </div>
       ` : item.estado === 'Descartada_GPS' ? `
         <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
-          <p class="font-bold text-[11px] uppercase">✕ Descartado por Geofencing GPS</p>
-          <p class="mt-0.5">Coordenadas fuera del límite territorial de Coquimbo.</p>
+          <p class="font-bold text-[11px] uppercase">Fuera de cobertura comunal</p>
+          <p class="mt-0.5">La ubicación registrada se encuentra fuera de los límites territoriales de Coquimbo.</p>
         </div>
       ` : item.estado === 'Descartada' ? `
         <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
-          <p class="font-bold text-[11px] uppercase">✕ Descartado por Pertinencia</p>
-          <p class="mt-0.5">El reporte no corresponde a competencia de la Dirección de Aseo y Ornato.</p>
+          <p class="font-bold text-[11px] uppercase">Solicitud no pertinente</p>
+          <p class="mt-0.5">El reporte no corresponde a competencia directa de la Dirección de Aseo y Ornato.</p>
         </div>
       ` : ''}
     `;
   } catch {
-    box.innerHTML = '<p class="text-rose-600 font-semibold">No se pudo conectar con el servidor. Verifica que la API esté activa.</p>';
+    box.innerHTML = '<p class="text-rose-600 font-semibold">No se pudo conectar con el servidor. Inténtalo nuevamente en unos momentos.</p>';
   }
 }
 
@@ -760,14 +980,14 @@ async function cargarBandejaOperativa(mostrarNotificacion = false) {
       actualizarSelectorCuadrilla();
     }
     if (mostrarNotificacion) {
-      notificarToast(`Datos actualizados (${incidenciasOperativas.length} incidencias activas)`);
+      notificarToast(`Datos actualizados (${incidenciasOperativas.length} registros activos)`);
     }
   } catch (err) {
     notificarToast(err.message || 'Error al cargar datos operativos', true);
   }
 }
 
-// ==================== BACK-OFFICE MUNICIPAL (ANALISTA / COORDINADOR) ====================
+// ==================== BACK-OFFICE MUNICIPAL (/panel) ====================
 function configurarEncabezadoBackoffice() {
   if (!authUser) return;
   const esAnalista = authUser.rol === 'analista_infraestructura';
@@ -775,28 +995,29 @@ function configurarEncabezadoBackoffice() {
   document.getElementById('bo-user-info').innerHTML = `<strong>${escapeHtml(authUser.nombre)}</strong> · ${escapeHtml(authUser.correo)}`;
 
   if (esAnalista) {
-    document.getElementById('bo-panel-title').textContent = 'Bandeja Analista de Infraestructura · Validación de Pertinencia';
-    document.getElementById('bo-panel-subtitle').textContent = 'Evalúa la pertinencia municipal de cada reporte ingresado (aprobar a Validada o descartar a Descartada).';
-    document.getElementById('kpi-label-1').textContent = 'Ingresadas (Por Evaluar)';
-    document.getElementById('kpi-label-2').textContent = 'Validadas (Aprobadas)';
+    document.getElementById('bo-panel-title').textContent = 'Bandeja de Evaluación de Incidencias';
+    document.getElementById('bo-panel-subtitle').textContent = 'Revisa los reportes ciudadanos ingresados para validar competencia municipal o descartar casos externos.';
+    document.getElementById('kpi-label-1').textContent = 'Por Evaluar';
+    document.getElementById('kpi-label-2').textContent = 'Validadas';
     document.getElementById('kpi-label-3').textContent = 'En Gestión / Terreno';
     document.getElementById('kpi-label-4').textContent = 'Cerradas';
     document.getElementById('kpi-label-5').textContent = 'Descartadas';
   } else {
-    document.getElementById('bo-panel-title').textContent = 'Bandeja Coordinador de Obras · Gravedad, Cuadrillas y Cierre';
-    document.getElementById('bo-panel-subtitle').textContent = 'Define gravedad (Crítica/Rutina), envía a espera (24h), asigna cuadrilla según categoría y valida el cierre con evidencia fotográfica.';
-    document.getElementById('kpi-label-1').textContent = 'Validadas (Por Coordinar)';
-    document.getElementById('kpi-label-2').textContent = 'En Espera (Ciclo 24h)';
-    document.getElementById('kpi-label-3').textContent = 'En Terreno (Asig./Rep.)';
-    document.getElementById('kpi-label-4').textContent = 'Pendiente Validación';
-    document.getElementById('kpi-label-5').textContent = 'Cerradas con Foto';
+    document.getElementById('bo-panel-title').textContent = 'Bandeja de Coordinación y Despacho';
+    document.getElementById('bo-panel-subtitle').textContent = 'Asigna prioridad, despacha cuadrillas municipales según especialidad y aprueba los cierres con evidencia.';
+    document.getElementById('kpi-label-1').textContent = 'Por Coordinar';
+    document.getElementById('kpi-label-2').textContent = 'En Espera';
+    document.getElementById('kpi-label-3').textContent = 'En Terreno';
+    document.getElementById('kpi-label-4').textContent = 'Por Validar Cierre';
+    document.getElementById('kpi-label-5').textContent = 'Cerradas';
   }
 }
 
 function renderizarTablaBackoffice() {
   if (!authUser) return;
   const tbody = document.getElementById('tbody-oirs');
-  const filtro = document.getElementById('filtro-bandeja-oirs')?.value || 'TODAS';
+  const filtroEstado = document.getElementById('filtro-bandeja-oirs')?.value || 'TODAS';
+  const queryTexto = normalizarTextoBusqueda(document.getElementById('buscador-bandeja-oirs')?.value || '');
   const esAnalista = authUser.rol === 'analista_infraestructura';
   const esCoordinador = authUser.rol === 'coordinador_obras';
 
@@ -814,156 +1035,169 @@ function renderizarTablaBackoffice() {
     document.getElementById('kpi-count-5').textContent = incidenciasOperativas.filter(i => i.estado === 'Cerrada').length;
   }
 
-  const lista = incidenciasOperativas.filter(item => (filtro === 'TODAS' ? true : item.estado === filtro));
+  const lista = incidenciasOperativas.filter(item => {
+    const coincideEstado = filtroEstado === 'TODAS' ? true : item.estado === filtroEstado;
+    if (!coincideEstado) return false;
+    if (!queryTexto) return true;
+
+    const textoRegistro = normalizarTextoBusqueda(
+      `${item.codigo_seguimiento} ${item.sector} ${item.descripcion} ${item.categoria} ${item.ordenes_trabajo?.cuadrillas?.codigo_cuadrilla || ''}`
+    );
+    return textoRegistro.includes(queryTexto);
+  });
+
+  const contadorEl = document.getElementById('bo-contador-resultados');
+  if (contadorEl) {
+    contadorEl.textContent = queryTexto || filtroEstado !== 'TODAS'
+      ? `${lista.length} de ${incidenciasOperativas.length} registros`
+      : `${lista.length} registros`;
+  }
+
   tbody.innerHTML = '';
 
   if (lista.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="p-8 text-center text-slate-400 italic">No hay registros operativos para el filtro seleccionado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="p-8 text-center text-slate-400">No se encontraron incidencias para los criterios de búsqueda seleccionados.</td></tr>';
     return;
   }
 
   lista.forEach(item => {
     const tr = document.createElement('tr');
-    tr.className = 'hover:bg-slate-50 transition';
+    tr.className = 'hover:bg-slate-50/80 transition';
 
     const cuadAsignada = item.ordenes_trabajo?.cuadrillas;
     const codigoCuadrillaPermitida = CATEGORIA_A_CUADRILLA[item.categoria] || null;
     const cuadrillasPermitidas = cuadrillasCatalogo.filter(c => c.codigo_cuadrilla === codigoCuadrillaPermitida);
 
-    // Columna 3: Pertinencia (solo analista_infraestructura)
+    // Columna 3: Evaluación (solo analista_infraestructura)
     const estadosAnalistaEditables = ['Ingresada', 'Validada', 'Descartada'];
-    let colPertinencia = '';
+    let colEvaluacion = '';
     if (esAnalista && estadosAnalistaEditables.includes(item.estado)) {
-      colPertinencia = `
-        <div class="flex flex-col gap-1.5">
-          <button type="button" onclick="evaluarPertinencia(${item.id_incidencia}, true)" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${item.estado === 'Validada' ? 'bg-teal-600 text-white' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'}">
-            <i class="ph ph-check-circle"></i> Aprobar (Validada)
+      colEvaluacion = `
+        <div class="flex flex-col gap-1.5 min-w-[132px]">
+          <button type="button" onclick="evaluarPertinencia(${item.id_incidencia}, true)" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${item.estado === 'Validada' ? 'bg-teal-600 text-white shadow-2xs' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'}">
+            <i class="ph ph-check-circle text-sm"></i> Aprobar
           </button>
-          <button type="button" onclick="evaluarPertinencia(${item.id_incidencia}, false)" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${item.estado === 'Descartada' ? 'bg-rose-600 text-white' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'}">
-            <i class="ph ph-x-circle"></i> Descartar
+          <button type="button" onclick="evaluarPertinencia(${item.id_incidencia}, false)" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${item.estado === 'Descartada' ? 'bg-rose-600 text-white shadow-2xs' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'}">
+            <i class="ph ph-x-circle text-sm"></i> Descartar
           </button>
         </div>
       `;
     } else if (item.estado === 'Ingresada') {
-      colPertinencia = '<span class="text-[11px] font-semibold text-purple-700">Pendiente de Analista</span>';
+      colEvaluacion = '<span class="inline-flex items-center gap-1 text-[11px] font-medium text-violet-700"><i class="ph ph-clock"></i> En revisión</span>';
     } else if (item.estado === 'Descartada') {
-      colPertinencia = '<span class="text-[11px] font-bold text-rose-600">✕ No municipal</span>';
+      colEvaluacion = '<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600"><i class="ph ph-x-circle"></i> No municipal</span>';
     } else {
-      colPertinencia = '<span class="text-[11px] font-bold text-emerald-700">✓ Competencia Aprobada</span>';
+      colEvaluacion = '<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><i class="ph ph-check-circle"></i> Aprobada</span>';
     }
 
-    // Columna 4: Gravedad (solo coordinador_obras)
+    // Columna 4: Prioridad (solo coordinador_obras)
     const puedeEditarGravedad = esCoordinador && ['Validada', 'En espera', 'Asignada'].includes(item.estado);
-    const colGravedad = puedeEditarGravedad
+    const colPrioridad = puedeEditarGravedad
       ? `
-        <select onchange="cambiarGravedadCoordinador(${item.id_incidencia}, this.value)" class="border rounded-lg px-2 py-1.5 text-xs font-bold ${item.gravedad === 'Crítica' ? 'bg-rose-50 text-rose-700 border-rose-300' : 'bg-slate-50 text-slate-700 border-slate-300'}">
-          <option value="Rutina" ${item.gravedad === 'Rutina' ? 'selected' : ''}>Rutina (Cola 24h)</option>
-          <option value="Crítica" ${item.gravedad === 'Crítica' ? 'selected' : ''}>🔥 Crítica (Urgente)</option>
+        <select onchange="cambiarGravedadCoordinador(${item.id_incidencia}, this.value)" class="border rounded-lg px-2.5 py-1.5 text-xs font-semibold ${item.gravedad === 'Crítica' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-white text-slate-700 border-slate-300'} focus:ring-2 focus:ring-muni-emerald focus:outline-none">
+          <option value="Rutina" ${item.gravedad === 'Rutina' ? 'selected' : ''}>Rutina</option>
+          <option value="Crítica" ${item.gravedad === 'Crítica' ? 'selected' : ''}>Crítica (Urgente)</option>
         </select>
       `
       : `
-        <span class="px-2 py-1 rounded-lg text-[11px] font-bold inline-block ${item.gravedad === 'Crítica' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'}">
-          ${item.gravedad === 'Crítica' ? '🔥 Crítica' : 'Rutina'}
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${item.gravedad === 'Crítica' ? 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200' : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200'}">
+          ${item.gravedad === 'Crítica' ? '<i class="ph ph-warning-circle text-rose-600"></i> Crítica' : 'Rutina'}
         </span>
       `;
 
-    // Columna 6: Coordinación / Cuadrilla / Cierre
-    let colAccion = '';
+    // Columna 6: Gestión / Asignación
+    let colGestion = '';
     if (item.estado === 'Cerrada') {
-      colAccion = `
+      colGestion = `
         <div class="space-y-1.5">
-          <span class="text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+          <span class="text-emerald-700 font-semibold text-[11px] inline-flex items-center gap-1">
             <i class="ph ph-check-circle text-sm"></i> Cerrada (${escapeHtml(cuadAsignada?.codigo_cuadrilla || 'Cuadrilla')})
           </span>
-          ${item.ordenes_trabajo?.foto_final_url ? renderizarMiniaturaEvidencia(item.ordenes_trabajo.foto_final_url, `Cierre ${item.codigo_seguimiento}`, 'w-12 h-12') : ''}
+          ${item.ordenes_trabajo?.foto_final_url ? `<div>${renderizarMiniaturaEvidencia(item.ordenes_trabajo.foto_final_url, `Cierre ${item.codigo_seguimiento}`, 'w-12 h-12')}</div>` : ''}
         </div>
       `;
     } else if (item.estado === 'Descartada') {
-      colAccion = '<span class="text-slate-400 italic text-[11px]">Sin asignación</span>';
+      colGestion = '<span class="text-slate-400 text-[11px]">Sin asignación</span>';
     } else if (item.estado === 'Ingresada') {
-      colAccion = '<span class="text-slate-400 italic text-[11px]">Esperando validación del Analista</span>';
+      colGestion = '<span class="text-slate-400 text-[11px]">Esperando evaluación</span>';
     } else if (item.estado === 'Pendiente de validación') {
       const fotoFinal = item.ordenes_trabajo?.foto_final_url;
       const coment = item.ordenes_trabajo?.comentario_cierre || '';
       if (esCoordinador) {
-        colAccion = `
-          <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2 max-w-[260px]">
+        colGestion = `
+          <div class="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200 space-y-2 max-w-[260px]">
             <div class="flex items-start gap-2">
               ${fotoFinal ? renderizarMiniaturaEvidencia(fotoFinal, `Evidencia final ${item.codigo_seguimiento}`, 'w-12 h-12') : ''}
               <div class="min-w-0 flex-1">
                 <p class="font-bold text-indigo-900 text-[11px]">${escapeHtml(cuadAsignada?.codigo_cuadrilla || 'Cuadrilla')} solicita cierre</p>
-                <p class="text-[10px] text-slate-600">"${escapeHtml(coment)}"</p>
+                <p class="text-[10px] text-slate-600 line-clamp-2">"${escapeHtml(coment)}"</p>
               </div>
             </div>
             <div class="flex gap-1.5">
               <button type="button" onclick="validarCierreCoordinador(${item.id_incidencia}, true)" class="flex-1 bg-muni-emerald hover:bg-muni-emeraldDark text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 transition">
                 <i class="ph ph-check-fat"></i> Validar Cierre
               </button>
-              <button type="button" onclick="validarCierreCoordinador(${item.id_incidencia}, false)" class="px-2 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition">
+              <button type="button" onclick="validarCierreCoordinador(${item.id_incidencia}, false)" class="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition">
                 Devolver
               </button>
             </div>
           </div>
         `;
       } else {
-        colAccion = `<span class="text-indigo-700 font-semibold text-[11px]">Pendiente validación Coordinador (${escapeHtml(cuadAsignada?.codigo_cuadrilla || '—')})</span>`;
+        colGestion = `<span class="text-indigo-700 font-semibold text-[11px]">En revisión de cierre (${escapeHtml(cuadAsignada?.codigo_cuadrilla || '—')})</span>`;
       }
     } else if (item.estado === 'En reparación') {
-      colAccion = `<span class="text-sky-800 font-bold text-[11px] flex items-center gap-1"><i class="ph ph-wrench"></i> En reparación por ${escapeHtml(cuadAsignada?.codigo_cuadrilla || 'Cuadrilla')}</span>`;
+      colGestion = `<span class="text-sky-800 font-semibold text-[11px] inline-flex items-center gap-1"><i class="ph ph-wrench"></i> En terreno · ${escapeHtml(cuadAsignada?.codigo_cuadrilla || 'Cuadrilla')}</span>`;
     } else if (esCoordinador) {
       if (cuadrillasPermitidas.length === 0) {
-        colAccion = '<span class="text-amber-700 font-semibold text-[11px]">Categoría sin cuadrilla municipal</span>';
+        colGestion = '<span class="text-amber-700 font-semibold text-[11px]">Sin cuadrilla municipal</span>';
       } else {
         const opciones = cuadrillasPermitidas
           .map(c => `<option value="${c.id_cuadrilla}" ${cuadAsignada?.id_cuadrilla === c.id_cuadrilla ? 'selected' : ''}>${escapeHtml(c.codigo_cuadrilla)} · ${escapeHtml(c.responsable)}</option>`)
           .join('');
-        colAccion = `
+        colGestion = `
           <div class="space-y-1.5">
             <div class="flex items-center gap-1.5">
-              <select id="select-cuad-${item.id_incidencia}" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white font-semibold text-slate-800">
+              <select id="select-cuad-${item.id_incidencia}" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold text-slate-800">
                 ${opciones}
               </select>
-              <button type="button" onclick="asignarCuadrillaCoordinador(${item.id_incidencia})" class="bg-muni-navy hover:bg-muni-navyLight text-white font-bold px-2.5 py-1 rounded-lg text-xs transition shrink-0">
+              <button type="button" onclick="asignarCuadrillaCoordinador(${item.id_incidencia})" class="bg-muni-navy hover:bg-muni-navyLight text-white font-bold px-2.5 py-1.5 rounded-lg text-xs transition shrink-0">
                 Asignar
               </button>
             </div>
             ${item.estado !== 'En espera' ? `
-              <button type="button" onclick="enviarListaEsperaCoordinador(${item.id_incidencia})" class="text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2 py-1 rounded-lg transition">
-                ⏳ Enviar a En espera (24h)
+              <button type="button" onclick="enviarListaEsperaCoordinador(${item.id_incidencia})" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg transition">
+                <i class="ph ph-clock"></i> Dejar en espera
               </button>
-            ` : '<span class="text-[10px] font-semibold text-amber-700">En cola de espera 24h</span>'}
+            ` : '<span class="text-[11px] font-medium text-amber-700">Programada en espera</span>'}
           </div>
         `;
       }
     } else {
-      colAccion = cuadAsignada
+      colGestion = cuadAsignada
         ? `<span class="font-mono font-bold text-blue-700">${escapeHtml(cuadAsignada.codigo_cuadrilla)}</span>`
-        : '<span class="text-slate-400 italic text-[11px]">Pendiente de Coordinador</span>';
+        : '<span class="text-slate-400 text-[11px]">Pendiente de despacho</span>';
     }
 
     tr.innerHTML = `
-      <td class="p-3.5 align-top">
+      <td class="p-3.5 align-top whitespace-nowrap">
         <span class="font-mono font-bold text-muni-navy block">${escapeHtml(item.codigo_seguimiento)}</span>
-        <span class="text-[11px] text-slate-400 block">${escapeHtml(formatearFecha(item.fecha_ingreso))}</span>
+        <span class="text-[11px] text-slate-400 block mt-0.5">${escapeHtml(formatearFecha(item.fecha_ingreso))}</span>
       </td>
-      <td class="p-3.5 align-top max-w-xs">
+      <td class="p-3.5 align-top max-w-sm">
         <div class="flex items-start gap-2.5">
-          ${renderizarMiniaturaEvidencia(item.foto_inicial_url, `Evidencia inicial ${item.codigo_seguimiento}`, 'w-11 h-11')}
+          ${renderizarMiniaturaEvidencia(item.foto_inicial_url, `Evidencia inicial ${item.codigo_seguimiento}`, 'w-12 h-12')}
           <div class="min-w-0">
             <span class="font-bold text-slate-800 block">${escapeHtml(item.categoria)}</span>
             <span class="text-[11px] text-slate-600 block">${escapeHtml(item.sector)}</span>
-            <span class="font-mono text-[10px] text-slate-400 block">GPS: ${Number(item.latitud).toFixed(4)}, ${Number(item.longitud).toFixed(4)}</span>
+            <p class="text-[11px] text-slate-500 mt-0.5 line-clamp-2" title="${escapeHtml(item.descripcion)}">${escapeHtml(item.descripcion)}</p>
           </div>
         </div>
       </td>
-      <td class="p-3.5 align-top">${colPertinencia}</td>
-      <td class="p-3.5 align-top">${colGravedad}</td>
-      <td class="p-3.5 align-top">
-        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold inline-block ${obtenerEstilosEstado(item.estado)}">
-          ${escapeHtml(item.estado)}
-        </span>
-      </td>
-      <td class="p-3.5 align-top">${colAccion}</td>
+      <td class="p-3.5 align-top">${colEvaluacion}</td>
+      <td class="p-3.5 align-top">${colPrioridad}</td>
+      <td class="p-3.5 align-top">${renderizarBadgeEstado(item.estado)}</td>
+      <td class="p-3.5 align-top">${colGestion}</td>
     `;
     tbody.appendChild(tr);
   });
@@ -979,12 +1213,12 @@ async function evaluarPertinencia(id, aprobar) {
     await cargarBandejaOperativa(false);
     notificarToast(
       aprobar
-        ? `${actualizada.codigo_seguimiento} aprobada → Validada`
-        : `${actualizada.codigo_seguimiento} descartada`,
+        ? `${actualizada.codigo_seguimiento} aprobada para coordinación`
+        : `${actualizada.codigo_seguimiento} marcada como descartada`,
       !aprobar
     );
   } catch (err) {
-    notificarToast(err.message || 'Error al actualizar pertinencia', true);
+    notificarToast(err.message || 'Error al actualizar evaluación', true);
   }
 }
 
@@ -996,9 +1230,9 @@ async function cambiarGravedadCoordinador(id, gravedad) {
       body: JSON.stringify({ gravedad })
     });
     await cargarBandejaOperativa(false);
-    notificarToast(`Gravedad de ${actualizada.codigo_seguimiento} actualizada a ${gravedad}`);
+    notificarToast(`Prioridad de ${actualizada.codigo_seguimiento} actualizada a ${gravedad}`);
   } catch (err) {
-    notificarToast(err.message || 'Error al cambiar gravedad', true);
+    notificarToast(err.message || 'Error al cambiar prioridad', true);
   }
 }
 
@@ -1010,9 +1244,9 @@ async function enviarListaEsperaCoordinador(id) {
       body: JSON.stringify({ accion: 'espera' })
     });
     await cargarBandejaOperativa(false);
-    notificarToast(`${actualizada.codigo_seguimiento} enviada a En espera (24h)`);
+    notificarToast(`${actualizada.codigo_seguimiento} pasada a lista de espera`);
   } catch (err) {
-    notificarToast(err.message || 'Error al enviar a espera', true);
+    notificarToast(err.message || 'Error al actualizar estado', true);
   }
 }
 
@@ -1045,8 +1279,8 @@ async function validarCierreCoordinador(id, aprobarCierre) {
     await cargarBandejaOperativa(false);
     notificarToast(
       aprobarCierre
-        ? `${actualizada.codigo_seguimiento} validada y CERRADA`
-        : `${actualizada.codigo_seguimiento} devuelta a cuadrilla (En reparación)`,
+        ? `${actualizada.codigo_seguimiento} validada y cerrada`
+        : `${actualizada.codigo_seguimiento} devuelta a cuadrilla`,
       !aprobarCierre
     );
   } catch (err) {
@@ -1054,9 +1288,10 @@ async function validarCierreCoordinador(id, aprobarCierre) {
   }
 }
 
-// ==================== VISTA OPERATIVA CUADRILLA EN TERRENO ====================
+// ==================== VISTA OPERATIVA CUADRILLA EN TERRENO (/cuadrilla) ====================
 function actualizarSelectorCuadrilla() {
   const select = document.getElementById('select-orden-cuadrilla');
+  const contador = document.getElementById('cuadrilla-contador-ordenes');
   if (!select || !authUser) return;
 
   const codigoMiCuadrilla = authUser.codigo_cuadrilla;
@@ -1078,6 +1313,10 @@ function actualizarSelectorCuadrilla() {
   };
   ordenes.sort((a, b) => (pesoEstado[a.estado] || 9) - (pesoEstado[b.estado] || 9));
 
+  if (contador) {
+    contador.textContent = `${ordenes.length} ${ordenes.length === 1 ? 'orden' : 'órdenes'}`;
+  }
+
   const previoId = ordenCuadrillaActivaId || (select.value ? parseInt(select.value, 10) : null);
   select.innerHTML = '';
 
@@ -1093,7 +1332,7 @@ function actualizarSelectorCuadrilla() {
   ordenes.forEach(o => {
     const opt = document.createElement('option');
     opt.value = o.id_incidencia;
-    opt.textContent = `${o.codigo_seguimiento} · ${o.categoria} (${o.estado})`;
+    opt.textContent = `${o.codigo_seguimiento} · ${o.sector} (${o.estado})`;
     if (previoId && o.id_incidencia === previoId) opt.selected = true;
     select.appendChild(opt);
   });
@@ -1112,6 +1351,10 @@ function cargarFichaCuadrilla() {
   ordenCuadrillaActivaId = item?.id_incidencia || null;
 
   if (!item) {
+    if (mapaCuadrilla) {
+      mapaCuadrilla.remove();
+      mapaCuadrilla = null;
+    }
     container.innerHTML = `
       <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500 space-y-2">
         <i class="ph ph-clipboard-text text-3xl text-slate-300"></i>
@@ -1127,40 +1370,45 @@ function cargarFichaCuadrilla() {
   const esCerrada = item.estado === 'Cerrada';
   const fotoFinalExistente = item.ordenes_trabajo?.foto_final_url || null;
   const comentarioExistente = item.ordenes_trabajo?.comentario_cierre || '';
-  const mapsUrl = `https://www.google.com/maps?q=${Number(item.latitud)},${Number(item.longitud)}`;
+  const lat = Number(item.latitud);
+  const lng = Number(item.longitud);
+  const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
 
   container.innerHTML = `
-    <!-- Tarjeta de ubicación con pin de faena -->
+    <!-- Tarjeta de ubicación con mapa interactivo + Google Maps -->
     <div class="bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
-      <div class="h-28 relative bg-gradient-to-br from-slate-200 via-sky-100 to-emerald-100 flex items-center justify-center">
-        <div class="absolute inset-0 opacity-25" style="background-image: linear-gradient(30deg, transparent 48%, #475569 49%, #475569 51%, transparent 52%), linear-gradient(120deg, transparent 48%, #475569 49%, #475569 51%, transparent 52%); background-size: 36px 36px;"></div>
-        <div class="relative flex flex-col items-center">
-          <div class="w-10 h-10 rounded-full bg-muni-navy text-emerald-300 flex items-center justify-center shadow-lg ring-4 ring-white/80">
-            <i class="ph ph-map-pin-fill text-xl"></i>
-          </div>
-          <span class="mt-1 px-2.5 py-0.5 rounded-full bg-white/95 text-[10px] font-bold text-muni-navy shadow">Pin de Faena</span>
-        </div>
-        <span class="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold ${item.gravedad === 'Crítica' ? 'bg-rose-600 text-white' : 'bg-white text-slate-700 shadow'}">
-          ${item.gravedad === 'Crítica' ? '🔥 Crítica' : 'Rutina'}
+      <div class="relative">
+        <div id="mapa-cuadrilla" class="h-44 sm:h-48 w-full bg-slate-100"></div>
+        <span class="absolute top-3 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold shadow ${item.gravedad === 'Crítica' ? 'bg-rose-600 text-white' : 'bg-white/95 text-slate-700 border border-slate-200'}">
+          ${item.gravedad === 'Crítica' ? '<i class="ph ph-warning-circle"></i> Prioridad Crítica' : 'Prioridad Rutina'}
         </span>
-        <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener" class="absolute bottom-2.5 right-3 px-2.5 py-1 rounded-lg bg-muni-navy hover:bg-muni-navyLight text-white text-[11px] font-bold flex items-center gap-1 shadow transition">
-          <i class="ph ph-navigation-arrow"></i> Abrir Mapa
-        </a>
       </div>
-      <div class="p-4 space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
+
+      <div class="p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="font-mono font-extrabold text-base text-muni-navy">${escapeHtml(item.codigo_seguimiento)}</span>
-          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${obtenerEstilosEstado(item.estado)}">${escapeHtml(item.estado)}</span>
+          ${renderizarBadgeEstado(item.estado)}
         </div>
-        <p class="font-bold text-slate-800 text-sm flex items-center gap-1.5"><i class="ph ph-map-pin text-emerald-600"></i> ${escapeHtml(item.sector)}</p>
-        <p class="font-mono text-[11px] text-slate-500">GPS: ${Number(item.latitud).toFixed(4)}, ${Number(item.longitud).toFixed(4)} · ${escapeHtml(item.categoria)}</p>
+
+        <div class="space-y-1">
+          <p class="font-bold text-slate-800 text-sm flex items-start gap-1.5">
+            <i class="ph ph-map-pin text-muni-emerald text-base mt-0.5 shrink-0"></i>
+            <span>${escapeHtml(item.sector)}</span>
+          </p>
+          <p class="text-[11px] text-slate-500 pl-5">${escapeHtml(item.categoria)} · <span class="font-mono">${lat.toFixed(4)}, ${lng.toFixed(4)}</span></p>
+        </div>
+
+        <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-[0.99] text-muni-navy font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-200 transition">
+          <i class="ph ph-navigation-arrow text-base text-muni-emerald"></i>
+          <span>Abrir en Google Maps</span>
+        </a>
       </div>
     </div>
 
     <!-- Reporte inicial ciudadano -->
     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
       <p class="font-bold text-slate-700 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
-        <i class="ph ph-chat-text text-muni-emerald text-base"></i> Reporte Inicial Ciudadano
+        <i class="ph ph-chat-text text-muni-emerald text-base"></i> Detalle del Reporte Ciudadano
       </p>
       <div class="flex items-start gap-3">
         ${renderizarMiniaturaEvidencia(item.foto_inicial_url, `Foto inicial ${item.codigo_seguimiento}`, 'w-16 h-16')}
@@ -1168,37 +1416,37 @@ function cargarFichaCuadrilla() {
       </div>
     </div>
 
-    <!-- Botones de acción en terreno -->
+    <!-- Botones táctiles de operación en terreno -->
     ${(esAsignada || esEnReparacion) ? `
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <button type="button" onclick="iniciarReparacionCuadrilla(${item.id_incidencia})" ${esAsignada ? '' : 'disabled'} class="py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition ${esAsignada ? 'bg-muni-navy hover:bg-muni-navyLight text-white shadow' : 'bg-sky-50 text-sky-800 border border-sky-200 cursor-default'}">
+        <button type="button" onclick="iniciarReparacionCuadrilla(${item.id_incidencia})" ${esAsignada ? '' : 'disabled'} class="min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition ${esAsignada ? 'bg-muni-navy hover:bg-muni-navyLight text-white shadow' : 'bg-sky-50 text-sky-800 border border-sky-200 cursor-default'}">
           <i class="ph ph-wrench text-lg"></i>
-          <span>${esAsignada ? 'Iniciar Reparación' : 'En Reparación ✓'}</span>
+          <span>${esAsignada ? 'Iniciar Reparación' : 'En Reparación'}</span>
         </button>
-        <button type="button" onclick="enfocarBloqueValidacion()" ${esEnReparacion ? '' : 'disabled'} class="py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition ${esEnReparacion ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'}">
+        <button type="button" onclick="enfocarBloqueValidacion()" ${esEnReparacion ? '' : 'disabled'} class="min-h-[48px] py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition ${esEnReparacion ? 'bg-muni-emerald hover:bg-muni-emeraldDark text-white shadow' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'}">
           <i class="ph ph-check-square text-lg"></i>
           <span>Listo para Validar</span>
         </button>
       </div>
 
-      <!-- Bloque verde: Fotografía obligatoria del "Después" -->
-      <div id="bloque-validacion-cuadrilla" class="p-4 sm:p-5 rounded-2xl bg-emerald-50/90 border-2 ${esEnReparacion ? 'border-emerald-300' : 'border-emerald-200/70 opacity-75'} space-y-3.5 shadow-sm">
+      <!-- Bloque de Cierre: Fotografía obligatoria del trabajo finalizado -->
+      <div id="bloque-validacion-cuadrilla" class="p-4 sm:p-5 rounded-2xl bg-emerald-50/80 border-2 ${esEnReparacion ? 'border-emerald-300' : 'border-emerald-200/70 opacity-80'} space-y-3.5 shadow-sm">
         <div class="flex items-center justify-between gap-2">
           <label class="font-bold text-emerald-950 uppercase text-xs flex items-center gap-1.5">
-            <i class="ph ph-camera text-emerald-700 text-base"></i> Fotografía Obligatoria del "Después" *
+            <i class="ph ph-camera text-emerald-700 text-base"></i> Evidencia Fotográfica Final *
           </label>
           <span id="badge-foto-cuadrilla" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">Pendiente</span>
         </div>
 
-        <label class="block cursor-pointer bg-white border-2 border-dashed border-emerald-400 hover:border-emerald-600 rounded-xl p-3.5 transition">
+        <label class="block cursor-pointer bg-white border-2 border-dashed border-emerald-400 hover:border-emerald-600 rounded-xl p-4 transition active:scale-[0.99]">
           <input type="file" id="input-foto-cierre-file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" capture="environment" onchange="manejarFotoCuadrilla(this)" class="hidden">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-xl shrink-0">
+            <div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-2xl shrink-0">
               <i class="ph ph-camera-plus"></i>
             </div>
             <div class="min-w-0 flex-1">
-              <p id="nombre-foto-cuadrilla" class="font-bold text-slate-800 truncate">Tomar o subir foto del trabajo finalizado (.jpg / .png)</p>
-              <p class="text-[11px] text-slate-500">Evidencia obligatoria para validación de Coordinación</p>
+              <p id="nombre-foto-cuadrilla" class="font-bold text-slate-800 text-xs sm:text-sm truncate">Tomar o adjuntar fotografía del trabajo terminado</p>
+              <p class="text-[11px] text-slate-500">Formato .jpg o .png · Obligatoria para cierre</p>
             </div>
           </div>
         </label>
@@ -1207,14 +1455,14 @@ function cargarFichaCuadrilla() {
           <img id="preview-foto-cuadrilla-img" src="" alt="Vista previa foto final" class="w-full max-h-56 object-cover rounded-xl border border-emerald-300">
         </div>
 
-        <div id="alerta-cierre-cuadrilla" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs"></div>
+        <div id="alerta-cierre-cuadrilla" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs"></div>
 
         <div>
-          <label for="comentario-cuadrilla-input" class="font-bold text-emerald-950 block mb-1.5 uppercase text-[11px]">Comentario Técnico de la Cuadrilla *</label>
-          <textarea id="comentario-cuadrilla-input" rows="3" placeholder="Describe las reparaciones ejecutadas, materiales utilizados y estado final del sector..." class="w-full bg-white border border-emerald-300 rounded-xl p-3 text-xs sm:text-sm focus:ring-2 focus:ring-muni-emerald focus:outline-none">${escapeHtml(comentarioExistente)}</textarea>
+          <label for="comentario-cuadrilla-input" class="font-bold text-emerald-950 block mb-1.5 uppercase text-[11px]">Comentario Técnico de Cierre *</label>
+          <textarea id="comentario-cuadrilla-input" rows="3" placeholder="Describe las labores realizadas, materiales utilizados y estado final del sector..." class="w-full bg-white border border-emerald-300 rounded-xl p-3 text-xs sm:text-sm focus:ring-2 focus:ring-muni-emerald focus:outline-none">${escapeHtml(comentarioExistente)}</textarea>
         </div>
 
-        <button type="button" id="btn-enviar-validacion" onclick="enviarAValidacionCuadrilla(${item.id_incidencia})" class="w-full bg-muni-emerald hover:bg-muni-emeraldDark text-white font-bold py-3.5 rounded-xl shadow-md transition flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-60">
+        <button type="button" id="btn-enviar-validacion" onclick="enviarAValidacionCuadrilla(${item.id_incidencia})" class="w-full min-h-[48px] bg-muni-emerald hover:bg-muni-emeraldDark text-white font-bold py-3.5 rounded-xl shadow-md active:scale-[0.99] transition flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-60">
           <i class="ph ph-paper-plane-tilt text-lg"></i>
           <span>Enviar a validación</span>
         </button>
@@ -1223,7 +1471,7 @@ function cargarFichaCuadrilla() {
 
     ${esPendienteValidacion ? `
       <div class="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-2.5 text-indigo-950">
-        <p class="font-bold flex items-center gap-1.5 text-sm"><i class="ph ph-hourglass-high text-indigo-600 text-lg"></i> Enviada a Validación del Coordinador</p>
+        <p class="font-bold flex items-center gap-1.5 text-sm"><i class="ph ph-hourglass-high text-indigo-600 text-lg"></i> Enviada a Revisión de Cierre</p>
         <p class="text-slate-700">${escapeHtml(comentarioExistente || 'Evidencia enviada correctamente.')}</p>
         ${fotoFinalExistente ? renderizarMiniaturaEvidencia(fotoFinalExistente, `Foto enviada ${item.codigo_seguimiento}`, 'w-full max-h-56') : ''}
       </div>
@@ -1237,6 +1485,8 @@ function cargarFichaCuadrilla() {
       </div>
     ` : ''}
   `;
+
+  inicializarMapaCuadrilla(lat, lng);
 }
 
 function enfocarBloqueValidacion() {
@@ -1260,7 +1510,7 @@ function manejarFotoCuadrilla(input) {
     archivoCuadrillaSeleccionado = null;
     badge.textContent = 'Pendiente';
     badge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800';
-    nombre.textContent = 'Tomar o subir foto del trabajo finalizado (.jpg / .png)';
+    nombre.textContent = 'Tomar o adjuntar fotografía del trabajo terminado';
     previewWrap.classList.add('hidden');
     return;
   }
@@ -1268,16 +1518,17 @@ function manejarFotoCuadrilla(input) {
   if (!esImagenArchivoValida(file)) {
     archivoCuadrillaSeleccionado = null;
     input.value = '';
-    badge.textContent = '✕ Formato inválido';
+    badge.textContent = 'Formato inválido';
     badge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-rose-200 text-rose-900';
     alerta.textContent = 'Solo se admiten fotografías en formato .jpg o .png.';
     alerta.classList.remove('hidden');
     previewWrap.classList.add('hidden');
+    notificarToast('Formato de imagen no permitido (.jpg o .png)', true);
     return;
   }
 
   archivoCuadrillaSeleccionado = file;
-  badge.textContent = '✓ Imagen lista';
+  badge.textContent = 'Imagen lista';
   badge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-200 text-emerald-900';
   nombre.textContent = file.name;
   alerta.classList.add('hidden');
@@ -1292,7 +1543,7 @@ async function iniciarReparacionCuadrilla(id) {
     });
     ordenCuadrillaActivaId = id;
     await cargarBandejaOperativa(false);
-    notificarToast(`${actualizada.codigo_seguimiento} ahora está En reparación`);
+    notificarToast(`${actualizada.codigo_seguimiento} marcada En reparación`);
   } catch (err) {
     notificarToast(err.message || 'No se pudo iniciar la reparación', true);
   }
@@ -1306,14 +1557,15 @@ async function enviarAValidacionCuadrilla(id) {
   alerta.classList.add('hidden');
 
   if (!archivoCuadrillaSeleccionado || !esImagenArchivoValida(archivoCuadrillaSeleccionado)) {
-    alerta.innerHTML = '<strong>Evidencia requerida:</strong> Adjunta obligatoriamente la fotografía del "Después" (.jpg o .png).';
+    alerta.innerHTML = '<strong>Evidencia requerida:</strong> Adjunta obligatoriamente la fotografía del trabajo finalizado (.jpg o .png).';
     alerta.classList.remove('hidden');
-    notificarToast('Adjunta la fotografía final obligatoria antes de enviar a validación', true);
+    notificarToast('Adjunta la fotografía final antes de enviar a validación', true);
     return;
   }
   if (comentario.length < 10) {
     alerta.innerHTML = '<strong>Comentario técnico requerido:</strong> Describe el trabajo realizado (mínimo 10 caracteres).';
     alerta.classList.remove('hidden');
+    notificarToast('Ingresa un comentario técnico de al menos 10 caracteres', true);
     return;
   }
 
@@ -1329,7 +1581,7 @@ async function enviarAValidacionCuadrilla(id) {
     });
     ordenCuadrillaActivaId = id;
     await cargarBandejaOperativa(false);
-    notificarToast(`${actualizada.codigo_seguimiento} enviada a validación del Coordinador`);
+    notificarToast(`${actualizada.codigo_seguimiento} enviada a validación de cierre`);
   } catch (err) {
     alerta.textContent = err.message || 'No se pudo enviar la orden a validación.';
     alerta.classList.remove('hidden');
