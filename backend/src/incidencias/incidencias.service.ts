@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateIncidenciaDto } from './dto/create-incidencia.dto';
 import { CoordinacionDto } from './dto/update-incidencia.dto';
@@ -23,7 +25,10 @@ export const CATEGORIA_A_DEPTO: Record<string, number> = {
 
 @Injectable()
 export class IncidenciasService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mailService?: MailService,
+  ) {}
 
   esDentroDeCoquimbo(lat: number, lng: number): boolean {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
@@ -123,6 +128,16 @@ export class IncidenciasService {
       },
       include: this.includeRelations,
     });
+
+    if (dentroCoquimbo && creada.correo_ciudadano) {
+      void this.mailService?.enviarConfirmacionIngreso({
+        destinatario: creada.correo_ciudadano,
+        codigoSeguimiento: creada.codigo_seguimiento,
+        categoria: creada.categoria,
+        sector: creada.sector,
+        descripcion: creada.descripcion,
+      });
+    }
 
     return {
       ...creada,
@@ -340,11 +355,28 @@ export class IncidenciasService {
       return this.findOne(id);
     }
 
-    return this.prisma.incidencias.update({
+    const actualizada = await this.prisma.incidencias.update({
       where: { id_incidencia: id },
       data: dataToUpdate,
       include: this.includeRelations,
     });
+
+    if (
+      dto.accion === 'validar_cierre' &&
+      actualizada.estado === 'Cerrada' &&
+      actualizada.correo_ciudadano
+    ) {
+      void this.mailService?.enviarNotificacionCierre({
+        destinatario: actualizada.correo_ciudadano,
+        codigoSeguimiento: actualizada.codigo_seguimiento,
+        categoria: actualizada.categoria,
+        sector: actualizada.sector,
+        cuadrilla: actualizada.ordenes_trabajo?.cuadrillas?.codigo_cuadrilla,
+        comentarioCierre: actualizada.ordenes_trabajo?.comentario_cierre,
+      });
+    }
+
+    return actualizada;
   }
 
   // ROL: cuadrilla -> Iniciar Reparación

@@ -7,6 +7,8 @@ backend/uploads
 DB/pgdata
 skills
 public
+www
+android
 .vercel
 *.log
 .env

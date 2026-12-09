@@ -3,9 +3,28 @@
 // Producción: Conectado en tiempo real a NestJS + Prisma + PostgreSQL
 // ============================================================================
 
+// URL base de respaldo cuando la app corre dentro del APK (Capacitor Android)
+// y www/config.js no especifica window.APP_API_URL.
+// - Producción (Render): 'https://coquimbo-api.onrender.com'
+// - Pruebas en red local (LAN): cambia por la IP de tu PC, ej. 'http://192.168.1.50:3000'
+//   (NO usar localhost dentro del APK porque apunta al propio teléfono).
+const MOBILE_API_URL_FALLBACK = 'https://coquimbo-api.onrender.com';
+
+function esAppNativaCapacitor() {
+  return Boolean(
+    typeof window !== 'undefined' &&
+    window.Capacitor &&
+    typeof window.Capacitor.isNativePlatform === 'function' &&
+    window.Capacitor.isNativePlatform()
+  );
+}
+
 function resolverApiBase() {
   if (typeof window !== 'undefined' && window.APP_API_URL) {
     return String(window.APP_API_URL).replace(/\/$/, '');
+  }
+  if (esAppNativaCapacitor()) {
+    return MOBILE_API_URL_FALLBACK.replace(/\/$/, '');
   }
   const { protocol, hostname, port } = window.location;
   if (protocol === 'file:') {

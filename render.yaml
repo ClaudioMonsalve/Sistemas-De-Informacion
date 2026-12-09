@@ -20,3 +20,9 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: Municipalidad de Coquimbo <onboarding@resend.dev>
+      - key: PUBLIC_APP_URL
+        sync: false

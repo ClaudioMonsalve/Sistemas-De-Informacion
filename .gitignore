@@ -1,6 +1,11 @@
+/node_modules
+/www
 /public
 /.vercel
 /.env
 /skills/
+android/.gradle/
+android/build/
+android/app/build/
 *.log
 .DS_Store

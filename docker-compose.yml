@@ -33,6 +33,9 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-muni_user}:${POSTGRES_PASSWORD:-muni_password123}@postgres_db:5432/${POSTGRES_DB:-coquimbo_incidencias}?schema=public
       JWT_SECRET: ${JWT_SECRET:-coquimbo-aseo-ornato-jwt-secret-2026}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-Municipalidad de Coquimbo <onboarding@resend.dev>}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
     ports:
       - "${APP_PORT:-3000}:3000"
     volumes:

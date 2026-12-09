@@ -1,0 +1,9 @@
+{
+  "appId": "cl.coquimbo.rimc",
+  "appName": "RIMC Coquimbo",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

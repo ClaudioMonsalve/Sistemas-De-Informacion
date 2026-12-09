@@ -3,6 +3,25 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "build": "node scripts/build-vercel.mjs"
+    "build": "node scripts/build-vercel.mjs",
+    "cap:build": "node scripts/build-mobile.mjs",
+    "cap:sync": "npm run cap:build && npx cap sync android"
+  },
+  "description": "Aplicación web full-stack en producción para la Dirección de Aseo y Ornato de la Ilustre Municipalidad de Coquimbo (NestJS + Prisma + PostgreSQL + Capacitor Android).",
+  "main": "app.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RamOkami/Sistemas-De-Informacion.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/RamOkami/Sistemas-De-Informacion/issues"
+  },
+  "homepage": "https://github.com/RamOkami/Sistemas-De-Informacion#readme",
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1"
   }
 }
