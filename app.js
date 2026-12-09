@@ -5,10 +5,10 @@
 
 // URL base de respaldo cuando la app corre dentro del APK (Capacitor Android)
 // y www/config.js no especifica window.APP_API_URL.
-// - Producción (Render): 'https://coquimbo-api.onrender.com'
+// - Producción (Render): 'https://sistemas-de-informacion-pr1r.onrender.com'
 // - Pruebas en red local (LAN): cambia por la IP de tu PC, ej. 'http://192.168.1.50:3000'
 //   (NO usar localhost dentro del APK porque apunta al propio teléfono).
-const MOBILE_API_URL_FALLBACK = 'https://coquimbo-api.onrender.com';
+const MOBILE_API_URL_FALLBACK = 'https://sistemas-de-informacion-pr1r.onrender.com';
 
 function esAppNativaCapacitor() {
   return Boolean(

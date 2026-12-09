@@ -13,7 +13,7 @@ cpSync(join(root, 'app.js'), join(outDir, 'app.js'));
 const apiUrl = (
   process.env.MOBILE_API_URL ||
   process.env.API_URL ||
-  ''
+  'https://sistemas-de-informacion-pr1r.onrender.com'
 )
   .trim()
   .replace(/\/$/, '');
@@ -25,5 +25,5 @@ writeFileSync(
 );
 
 console.log(
-  `[cap-build] Assets web copiados a www/ (APP_API_URL=${apiUrl || '(fallback en app.js)'})`,
+  `[cap-build] Assets web copiados a www/ (APP_API_URL=${apiUrl})`,
 );
